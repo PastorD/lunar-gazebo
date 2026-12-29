@@ -72,7 +72,7 @@ jobs:
         run: |
           uv run --locked python -m tools.ci_smoke dem
           uv run --locked python -m pytest -v tests/test_dem.py tests/test_sensors.py
-      - name: Exercise all contact modes and a rolling terrain transition
+      - name: Compare all contact modes on the same 18 s rolling terrain traverse
         run: uv run --locked python -m tools.ci_smoke drive
       - name: Test four native cameras, compute images and OS1 recast
         run: uv run --locked python -m tools.ci_smoke sensors
@@ -87,6 +87,9 @@ jobs:
           path: |
             output/ci/*/*.json
             output/ci/*/motion.csv
+            output/ci/*/forces.csv
+            output/ci/*/tracks.csv
+            output/ci/*/rocker.csv
             output/ci/sensors/*_live.png
             output/ci/sensors/*_ogre.png
             build/Testing/Temporary/LastTest.log

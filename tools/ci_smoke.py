@@ -53,15 +53,19 @@ def argv(target, *args):
 
 
 def drive():
+    # Keep an identical traverse for the wheel–soil comparison in docs/soil.md.
     for mode in ("rigid", "bekker-wong", "scm"):
         d = ROOT / mode
-        duration = "18" if mode == "scm" else "3"
         subprocess.run(
-            argv(d, "--soil", mode, "--speed", "0.86", "--physics-only", "--until", duration),
+            argv(
+                d, "--site", "mouton", "--seed", "42", "--yaw", "0", "--soil", mode,
+                "--speed", "0.86", "--physics-only", "--until", "18",
+            ),
             check=True,
             timeout=300,
         )
         end = list(csv.DictReader((d / "motion.csv").read_text().splitlines()))[-1]
+        assert float(end["time_s"]) >= 18, end
         assert float(end["x_m"]) > 0.5 and np.isfinite(float(end["z_m"])), end
         if mode != "rigid":
             assert (d / "forces.csv").stat().st_size > 1000
