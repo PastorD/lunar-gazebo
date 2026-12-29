@@ -7,7 +7,16 @@ name = "lunar-gazebo"
 version = "0.1.0"
 description = "LOLA terrain, soil systems and photometric rover sensors for Gazebo Jetty"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26", "scipy>=1.11", "Pillow>=10", "tifffile>=2023.8", "embreex>=2.17", "protobuf>=4.21,<6", "moderngl>=5.12"]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "Pillow>=10",
+    "tifffile>=2023.8",
+    "embreex>=2.17",
+    "protobuf>=4.21,<6",
+    "moderngl>=5.12",
+    "rosbags>=0.11.11,<0.12",
+]
 
 [dependency-groups]
 test = ["pytest>=8", "pyyaml>=6"]
@@ -18,6 +27,7 @@ default-groups = ["test", "docs"]
 
 [project.scripts]
 lunar = "lunar_sim.cli:main"
+lunar-collect = "lunar_sim.collect:main"
 
 [tool.setuptools]
 packages = ["lunar_sim"]
@@ -25,3 +35,6 @@ packages = ["lunar_sim"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.setuptools.package-data]
+lunar_sim = ["survey.html"]

@@ -40,6 +40,31 @@ uv run --locked python -m pytest -q
 
 For terrain snapshots alone use `uv sync --locked` and skip the Gazebo and CMake steps. Native sensors need EGL for headless rendering. The default NumPy photometry backend works without an OpenGL context. The shader tests require OpenGL 4.3 through EGL, available through a compatible physical GPU or software Mesa.
 
+## Collect random trajectories and ROS 2 bags
+
+Run from the checkout with uv. The default [configuration](https://github.com/PastorD/lunar-gazebo/blob/main/configs/trajectories.toml) requests 30 independent traverses within 240 × 240 m at Mons Mouton. The first run downloads and checks the elevation grids. Allow about 1.4 GB of output at the default sensor rates. Each worker builds its own ray scene, so start with one worker on memory-limited machines.
+
+```bash
+uv run --locked lunar-collect --config configs/trajectories.toml --workers 4 --out output/survey
+# Preview a different area and range of waypoint distances without recording
+uv run --locked lunar-collect --area-m -90 -80 90 80 --min-distance-m 40 \
+  --max-distance-m 85 --count 10 --waypoint-seed 7 --out output/example --plan-only
+```
+
+Open `output/survey/report.html` in a browser. Select any line or table entry for its endpoints, clearance and a camera sample. The self-contained report includes a DEM hillshade, a hazard overlay and a CSV download. The output also contains a static `overview.svg`, `waypoints.csv`, full paths and hazard circles in `paths.npz`, the reproducible `plan.json` and per-route counts, distances and MCAP checksums in `summary.json`. To finish a preview or recover after interruption, repeat the same command with `--resume` and omit `--plan-only`. Completed bags are checksummed before reuse. Choose a new output directory after changing the settings.
+
+- Set `area_m` to west, south, east and north in local metres relative to `site`. `min_distance_m` and `max_distance_m` bound straight-line separation. Set both to 100 for exactly 100 m between waypoints. The actual path can be longer. The report sums horizontal lengths and excludes transfers between independent runs.
+- The planner draws a distance and bearing, then samples a start that fits both endpoints. It searches lateral offsets with steering and grade penalties, fits a cubic spline and rechecks it at intervals of at most 2.5 cm. It rejects invalid pairs up to `max_attempts`. A 1.94 m radius footprint must clear fixed rocks ≥ 0.25 m and craters ≥ 2.5 m in diameter by another 0.15 m. The minimum turning radius is 6 m. The default 25° slope limit uses smoothed terrain at the centreline. These geometric checks cannot establish traction or stability.
+- Each `route_NNN/bag` is an indexed, Zstd-compressed ROS 2 MCAP with CDR messages. Motion, joint states, ideal lunar IMU, odometry, TF and clock run at 20 Hz. Static TF is latched. The Hapke left camera (224 × 126 mono8 with CameraInfo) and masked OS1 (128 × 1024 organized XYZ) sample at 1 Hz each. Set `camera_hz` and `lidar_hz` to divisors of `motion_hz` for higher rates.
+- Collection runs offline. It fits the articulated rover to the terrain along each accepted path and ray traces both sensors in the generated scene. It prescribes motion, keeps rocks stationary and omits slip, impacts, soil forces and sensor noise. Use a Gazebo drive for contact dynamics.
+
+With ROS 2 Jazzy and the MCAP storage plugin installed, inspect and replay one route at a time. Each episode starts at time zero and already contains `/clock`. Set consumers to `use_sim_time:=true` and leave the player's extra clock disabled.
+
+```bash
+ros2 bag info output/survey/route_001/bag
+ros2 bag play output/survey/route_001/bag
+```
+
 ## Run
 
 From the repository root, try one command at a time. The first run downloads roughly 110 MiB of regional data plus 39–68 MiB where a fine site is available. Reuse the cache at `~/.cache/lunar-gazebo` or set `--cache`. Use a separate output directory per experiment.

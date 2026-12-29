@@ -1,0 +1,26 @@
+# Local coordinates in metres, relative to the selected lunar site.
+site = "mouton"
+area_m = [-120, -120, 120, 120]  # west, south, east, north
+terrain_seed = 18
+crater_density = 0.6
+rock_density = 0.7
+hour = 14.0
+season_deg = 270.0
+
+# Distances are straight-line separations. Set both equal for a fixed distance.
+count = 30
+min_distance_m = 100.0
+max_distance_m = 100.0
+waypoint_seed = 42
+max_attempts = 3000
+max_slope_deg = 25.0
+
+# Sensor replay. The camera and lidar rates must each divide motion_hz.
+record = true
+speed_mps = 1.0
+motion_hz = 20
+camera_hz = 1
+lidar_hz = 1
+width = 224
+lidar_columns = 1024
+photometry = "hapke"

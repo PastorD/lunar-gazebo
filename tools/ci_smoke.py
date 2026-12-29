@@ -122,6 +122,18 @@ def sensors():
 
 
 def ros():
+    from lunar_sim.collect import Campaign, run
+
+    # Exercise both the native Jazzy metadata parser and MCAP storage/transport.
+    cfg = Campaign(count=1, min_distance_m=8, max_distance_m=8, area_m=(-20, -20, 20, 20),
+                   motion_hz=4, width=64, lidar_columns=256)
+    out = ROOT / "survey"
+    run(cfg, out, CACHE)
+    bag = str(out / "route_001" / "bag")
+    subprocess.run(["ros2", "bag", "info", bag], check=True, timeout=30)
+    subprocess.run(["ros2", "bag", "play", bag, "--rate", "5", "--disable-keyboard-controls"],
+                   check=True, timeout=60)
+
     d = ROOT / "ros"
     # Start with speed zero. Only a command that arrives through DDS and the
     # Jetty relay can move the base more than half a metre on the spawn pad.
