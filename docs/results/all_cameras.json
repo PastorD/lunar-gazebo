@@ -1,0 +1,39 @@
+{
+  "rolls": 0,
+  "photometric_pairs": 2,
+  "photometric_stamp_s": 1.126,
+  "images": {
+    "stereo_left": {
+      "width": 320,
+      "height": 180,
+      "stamp_s": 1.2,
+      "nonzero_pixels": 28617
+    },
+    "stereo_right": {
+      "width": 320,
+      "height": 180,
+      "stamp_s": 1.2,
+      "nonzero_pixels": 28739
+    },
+    "dashcam_left": {
+      "width": 320,
+      "height": 180,
+      "stamp_s": 1.2,
+      "nonzero_pixels": 28508
+    },
+    "dashcam_right": {
+      "width": 320,
+      "height": 180,
+      "stamp_s": 1.2,
+      "nonzero_pixels": 28609
+    }
+  },
+  "lidar_stamp_s": 1.2,
+  "pose_time_error_s": 0.001000000000000112,
+  "grid": [
+    128,
+    1024
+  ],
+  "valid": 35905,
+  "median_range_m": 5.119495391845703
+}

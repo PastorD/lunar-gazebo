@@ -2,6 +2,29 @@
 
 Start with a local east–north–up height function from the LOLA DEM. The regional ridges and their positions come from the selected site. The small craters, clasts and surface roughness form a seeded realization of plausible hazards. Their individual locations, ages and shapes are synthetic. Do not use a generated site as a hazard map for flight.
 
+## Site selection and measured elevation
+
+The loader follows the [MoonFall polar map](https://github.com/PastorD/moonfall-drone-models/blob/d57265fd31329687578425bb28635d264e6365c2/web/site/polar.js). It reads the full [LOLA LDEM_80S_80M raster](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) and, when the origin falls inside a supported site, the site's adjusted 5 m surface from [NASA GSFC PGDA product 78](https://pgda.gsfc.nasa.gov/products/78). These are LRO Lunar Orbiter Laser Altimeter products. Source URLs and SHA-256 values for each run are recorded in `scene.json`. Files are verified before atomic placement in the cache. Use `--regional-only` for the regional product alone.
+
+| Preset | Latitude ° | East longitude ° | Fine grid | Sampled elevation, m |
+|---|---:|---:|---|---:|
+| `mouton` | −85.42088 | 31.6218 | 20 | 6417.53 |
+| `pole` | −90 | 0 | 04 | 1289.36 |
+| `shackleton` | −89.7668 | −171.87 | 04 | 769.68 |
+| `connecting` | −89.4632 | −137.49 | 01 | 1944.77 |
+| `gerlache` | −88.6834 | −67.9321 | 11 | 1793.74 |
+| `malapert` | −85.9948 | −0.23578 | 23 | 4783.79 |
+| `nobile` | −85.4381 | 37.36667 | Regional | 5945.00 |
+| `cabeus` | −86.9243 | −71.5651 | Regional | −2231.14 |
+
+These are interpolated heights above the 1,737,400 m reference radius. Displayed precision helps reproduce sampling. Actual terrain uncertainty is larger. Arbitrary locations can also select grid 07. The six local products in [dem.py](../lunar_sim/dem.py) are a subset of PGDA. The loader chooses the best available interior margin at startup, with a smooth transition to the regional grid over the outer 500 m. A long drive across a site boundary falls back to the regional grid. Restart at a new origin to switch sites.
+
+The regional raster is 7,600 × 7,600 little-endian 16-bit integers scaled by 0.5 m. Sample centres are at half-pixel offsets. Coordinates project from the local tangent plane into south polar stereographic MOON_ME. The polar origin lies between the four central pixels. Regional heights include the drop relative to the local tangent plane, approximately 1.84 km at 80 km. The projected grid and vertical curvature are suitable for a local drive. The dynamics use uniform vertical gravity, so reset the origin for long traverses.
+
+The local mesh joins concentric rings out to `--radius-km`. The 90 or 240 radial samples are for geometry and silhouettes. A separate DEM calculation samples the horizon every 0.5° in azimuth, measured clockwise from north. It samples range at 5 m steps near a detailed site and 40 m farther out. Every row of `horizon.csv` reports the highest elevation angle, its range and whether the requested radius is covered. This profile excludes synthetic rocks, the cleared launch pad and local shadows. The outer mesh is visual only. Beyond the raster it drops triangles instead of extrapolating. The coarser rings can miss a narrow ridge even when the horizon table resolves it. To check for distant occluders, compare the profile at 80 and 150 km.
+
+During `lunar run`, the simulator pauses at a window transition, submits a batch of new static models, removes superseded models, refreshes the contact raster where used and resumes. The ray tracer rebuilds its acceleration structure on the next exposure. Active tiles stay bounded. Generated mesh files remain in the output directory so backtracking and inspection are possible. Regenerate in a fresh directory when changing the site or seed.
+
 ## Rolling mesh
 
 ```python
