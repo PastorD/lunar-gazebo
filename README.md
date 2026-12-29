@@ -18,6 +18,8 @@ Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocke
 | Check backscatter at low Sun | `--quality fine` | `snapshot --model hapke --disc-samples 7 --aa 2` |
 | Compare all six reflectance laws | Hold pose, time, seed and terrain fixed | `snapshot --compare` shares surface intersections |
 
+[Compare three 18-second drives at Mons Mouton](https://pastord.github.io/lunar-gazebo/soil.html#mons-mouton-traverse). Explore eastward progress, lateral drift, wheel loads and permanent rut depths, or [download the Gazebo logs](docs/results/soil-traverse.zip).
+
 The Gazebo viewport and native cameras use **OGRE 2 PBR**. The photometric cameras run in a separate CPU ray tracer at the simulated head pose. Switch the model on the latter with `--model`. Linear I/F, display images and a matching geometric OS1 cloud are available over Gazebo Transport. No ROS installation is required.
 
 ## Install on Ubuntu 24.04 x86-64

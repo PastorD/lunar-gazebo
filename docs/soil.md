@@ -8,6 +8,64 @@ Choose `rigid` for sensor and navigation work, `bekker-wong` for large slip or s
 | `bekker-wong` | Pressure and shear integrated over a circular arc on the local tangent plane | None | Spatially uniform contact across wheel width. Sharp steps, large camber and previous tracks are unresolved. |
 | `scm` | Soil Contact Model on a sparse world grid under each finite cylinder | Plastic sinkage and local shear history | Revisit tracks with any wheel on the same rover. Grid spacing affects force ripple, cost and memory. |
 
+## Mons Mouton traverse
+
+**Rigid contact took the rover farthest east.** After 18 simulated seconds, SCM finished 0.489 m behind rigid contact and 1.050 m ahead of Bekker–Wong. SCM also predicted how much the surface stayed depressed after the wheels passed. These are measurements from [three Gazebo Jetty 10.8.0 runs](https://github.com/PastorD/lunar-gazebo/actions/runs/52519794038) on one terrain realization. They show how model choice affects this drive. Field measurements would be needed to rank physical accuracy.
+
+Each run started the same 865 kg rover facing east on the [Mons Mouton terrain](terrain.md), with no steering corrections. The wheels received a constant **0.86 m/s rim-speed command**. All three used the same NASA LOLA site 20 and regional elevation files, synthetic rocks and craters (seed 42), 2.4 m cleared launch radius, fast terrain mesh, lunar gravity of 1.62 m/s² and 1 ms physics step. Sensors were off. The terrain window moved once in each run, near 8 m east.
+
+### How far did the rover get?
+
+| Contact model | East at 5 s | East at 18 s | North at 18 s | Time from 2 to 10 m east | Mean east speed on that stretch |
+|---|---:|---:|---:|---:|---:|
+| Rigid | 3.836 m | 14.688 m | 0.520 m | 9.734 s | 0.822 m/s |
+| Bekker–Wong | 3.164 m | 13.149 m | 0.369 m | 10.550 s | 0.758 m/s |
+| SCM, 2 cm | 3.578 m | 14.199 m | 0.438 m | 9.919 s | 0.807 m/s |
+
+<!-- traverse-plot -->
+
+On the [interactive chart](https://pastord.github.io/lunar-gazebo/soil.html#how-far-did-the-rover-get), move the time slider to inspect each quarter-second. Switch to **Distance behind rim command** to see how the separation developed. At 18 s the commanded rim travel was 15.48 m. Subtracting the base's east coordinate gives a gap of 0.792 m for rigid, 2.331 m for Bekker–Wong and 1.281 m for SCM. Launch settling, climbing, changes in heading, obstacle contact and wheel slip can all contribute. This gap alone cannot measure tire slip.
+
+The table uses linear interpolation between consecutive poses in `motion.csv`. The 2–10 m interval excludes launch and compares the same eastward distance. We divide 8 m by the elapsed time between the base's first crossings of each boundary. Northward drift differs, so the wheels sample slightly different paths. The times measure simulated motion. For wall-clock solver costs, see [tests and measured cost](#tests-and-measured-cost).
+
+### Wheel loads and ruts
+
+The deformable models provided nearly the same **mean vertical support** over the 8 m stretch. SCM's support varied more from sample to sample. Its median wheel intrusion was slightly smaller, yet the upper 5% of its readings began about 2 mm deeper.
+
+| Soil model | Six-wheel samples | Mean vertical support | Standard deviation of support | Median intrusion | 95th percentile intrusion |
+|---|---:|---:|---:|---:|---:|
+| Bekker–Wong | 209 | 1,337.7 N | 266.8 N | 17.25 mm | 23.37 mm |
+| SCM, 2 cm | 197 | 1,341.0 N | 358.6 N | 16.75 mm | 25.36 mm |
+
+- **Vertical support** sums the six world-frame `fz` values at each timestamp in `forces.csv` while the base travelled from 2 to 10 m east. The table gives the sample mean and population standard deviation of these sums at roughly 20 Hz. The rover weighs 1,401.3 N. The soil plugin excludes rigid rock reactions, and the rover can accelerate vertically. Rigid contact uses Gazebo's own solver and supplies no equivalent soil log.
+- **Intrusion** pools the six individual wheel readings at every sampled time, including zeros. It includes elastic compression. Bekker–Wong uses a local tangent plane. SCM reports the greatest normal intrusion among compressed grid cells under each wheel. The two definitions differ on uneven ground.
+
+![Permanent SCM rut depths in millimetres along two wheel paths between 2 and 10 m east. Both bend north, with a gap in the left track near 3.1 m and in the right near 8.6 m.](images/scm-tracks.png)
+
+**Only SCM retains permanent ruts.** The last `tracks.csv` snapshot contains 13,545 depressed cells whose centres lie between 2 m inclusive and 10 m exclusive. Across those 2 cm cells, the median permanent vertical depth was **12.06 mm**, the 95th percentile **18.59 mm**, and the deepest cell **28.53 mm**. Undisturbed ground is excluded. The map shows the contact solver's stored terrain after the rear wheels cleared the strip. Gazebo's visual mesh stays unchanged.
+
+The gaps at 3.00–3.26 m on the left and 8.48–8.74 m on the right also appear in the wheel data. All 20 left and 19 right wheel-centre samples in those ranges recorded zero active soil columns. The soil log alone cannot distinguish a wheel supported by a rock from a wheel in the air.
+
+### Reproduce the comparison
+
+Download the [raw simulation logs and scene settings](results/soil-traverse.zip) or [derived measurements and time series](results/soil-traverse.json). The archive contains the original motion logs, configuration and DEM checksums for all three runs, both soft-contact force logs and the SCM track snapshot. To recalculate from the checked-in logs, run the following from the repository root. The optional map uses DejaVu Sans (`fonts-dejavu-core` on Ubuntu).
+
+```bash
+uv run --locked python -m zipfile -e docs/results/soil-traverse.zip output/reference
+uv run --locked python -m tools.compare_soil output/reference \
+  --out output/reference.json --map output/reference.png
+```
+
+For fresh runs, [build the Jetty plugins](#using-the-gazebo-systems) first. The same [drive test](https://github.com/PastorD/lunar-gazebo/blob/a4eb4237cc6f9aaae61a85becfadd120771e77fb/tools/ci_smoke.py) runs in CI. It writes one directory per model. The analysis checks the configurations, DEM checksums, time coverage and six-wheel sample groups before comparing them.
+
+```bash
+uv run --locked python -m tools.ci_smoke drive
+uv run --locked python -m tools.compare_soil output/ci \
+  --out output/rerun.json --map output/rerun.png
+```
+
+Small timing and contact differences can accumulate along a drive. Use the archived run to reproduce the table exactly. Repeat across terrain seeds, slopes and wheel commands before drawing conclusions about another route.
+
 ## Using the Gazebo systems
 
 The [bundled six-wheel rover](../lunar_sim/rover.py) loads `lunar::RockerCoupling` in all three modes. In the soft modes it also loads `lunar::SoilSystem` and passes all six wheel dimensions from its primitive cylinder collisions. Both systems ship in `libLunarSoil.so`. Build from the repository root with Gazebo Jetty development packages installed.
@@ -148,37 +206,7 @@ These Jetty 10.8.0 DART tests use flat ground, 1.62 m/s² gravity and 1 ms steps
 
 The [contact-only benchmark](../soil/benchmark.cc) runs 2,000 prescribed steps with six wheels at 0.5 m/s, rim speed 0.6 m/s and 10 mm penetration. Median time per six-wheel step over three Release runs on a Xeon Platinum 8573C with GCC 14.2 was **21.1 µs** for Bekker–Wong. SCM took **44.3 µs at 4 cm**, **149 µs at 2 cm** and **583 µs at 1 cm**. Halving grid pitch increases the number of vertical probes by roughly four. Gazebo dynamics, rigid rock collisions, sensor rendering and file I/O are excluded from this measurement.
 
-## Interpreting a traverse
-
-Use a fresh directory per soil mode to avoid stale track files. The following pair of runs uses the same seed, requested speed, launch area and DEM. Record actual wheel-center motion and ground reaction over the same time interval.
-
-```bash
-for mode in bekker-wong scm; do
-  uv run --locked lunar run --headless --physics-only --site mouton \
-    --quality fast --soil "$mode" --seed 42 --speed 0.30 --until 5 \
-    --out "output/load-$mode"
-done
-uv run --locked python - <<'PY'
-from collections import defaultdict
-from pathlib import Path
-from statistics import mean
-import csv
-
-for mode in ("bekker-wong", "scm"):
-    path = Path("output") / ("load-" + mode)
-    steps = defaultdict(list)
-    with (path / "forces.csv").open() as f:
-        for row in csv.DictReader(f):
-            steps[float(row["time_s"])].append(row)
-    recent = [w for t, w in sorted(steps.items()) if t > max(steps) - 1 and len(w) == 6]
-    print(mode, "mean vertical force (N)", mean(sum(float(w["fz"]) for w in step)
-                                                 for step in recent))
-    print(mode, "peak intrusion (mm)", 1000 * max(float(w["sinkage"])
-                                                for step in recent for w in step))
-PY
-```
-
-Mean summed vertical force should approach the rover's weight on a level pad at steady speed when the tires only touch the regolith. Obstacles can support part of the load through Gazebo's rigid collision engine. Such reactions are absent from `forces.csv`. The peak intrusion column includes elastic deflection. For residual rut depth, inspect `tracks.csv` after the wheel leaves the cell.
+## Measuring wheel slip
 
 To interpret traction, compare forward center speed projected into the local rolling direction with the signed wheel rim speed. In a straight level drive use `slip = (rω − v) / max(|rω|, |v|, 0.05 m/s)`. The 0.05 m/s numerical floor avoids an ill-conditioned ratio at rest. Reverse travel requires the same directional convention as the [contact kernel](../soil/Soil.cc). Average over several wheel revolutions after settling, then vary load, slope and commanded speed independently.
 

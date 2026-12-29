@@ -64,7 +64,10 @@ def test_offline_export(tmp_path):
     dest = tmp_path / "guide.html"
     portable(site, dest)
     doc = dest.read_text()
-    assert doc.count("data:image/png;base64,") == 13
+    assert doc.count("data:image/png;base64,") == 14
+    assert "data:application/zip;base64," in doc
+    assert 'class="traverse"' in doc
+    assert "<!-- traverse-plot -->" not in doc
     assert "data:application/json;base64," in doc
     assert 'src="site.js"' not in doc
     assert 'href="style.css"' not in doc

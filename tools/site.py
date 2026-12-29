@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDES = {
     "start": ("Getting started", "Build Jetty plugins, select a site and run a simulation."),
     "photometry": ("Photometry", "Compare reflectance laws, Sun angles and compute costs."),
-    "soil": ("Terramechanics", "Choose a wheel contact model and interpret forces and ruts."),
+    "soil": ("Terramechanics", "Compare three Mons Mouton drives, wheel loads and SCM ruts."),
     "terrain": ("DEM & terrain", "Trace elevation sampling, crater erosion and rock generation."),
     "ros2": ("ROS 2", "Drive six wheels, steer and read sensor topics."),
     "validation": ("Validation", "Reproduce camera, lidar and mobility measurements."),
@@ -87,6 +87,21 @@ def gallery(records):
 <script id="sites" type="application/json">{json.dumps(records, ensure_ascii=False)}</script>"""
 
 
+def traverse_plot():
+    data = json.loads((ROOT / "docs/results/soil-traverse.json").read_text())
+    return f"""<div class="traverse" hidden>
+<script type="application/json">{json.dumps(data).replace("<", "&lt;")}</script>
+<div class="traverse-top"><label>Plot <select>
+<option value="east_m">Eastward progress</option>
+<option value="gap">Distance behind rim command</option>
+<option value="north_m">Northward offset</option></select></label>
+<output></output></div>
+<svg role="img"></svg>
+<input type="range" min="0" aria-label="Simulation time">
+<div class="readings"><b>Rigid<span></span></b><b>Bekker–Wong<span></span></b><b>SCM<span></span></b></div>
+</div>"""
+
+
 def guide(key):
     text = (ROOT / "README.md" if key == "start" else ROOT / "docs" / (key + ".md")).read_text()
     if key == "start":
@@ -114,13 +129,15 @@ def guide(key):
 
     tokens = re.split(r"(```[\s\S]*?```|`[^`\n]*`)", text)
     text = "".join(
-        t if i % 2 else re.sub(r"(\$\$?)(.+?)\1", math, t, flags=re.S) for i, t in enumerate(tokens)
+        t if i % 2 else re.sub(r"(\$\$?)(.+?)\1", math, t, flags=re.DOTALL) for i, t in enumerate(tokens)
     )
     md = markdown.Markdown(
         extensions=["fenced_code", "tables", "toc", "sane_lists"],
         extension_configs={"toc": {"toc_depth": "2-3"}},
     )
     body = md.convert(text)
+    if key == "soil":
+        body = body.replace("<!-- traverse-plot -->", traverse_plot())
     for i, expr in enumerate(formulas):
         body = body.replace(f"FORMULAX{i}X", expr)
     body = body.replace("<table>", '<div class="scroll"><table>').replace(
@@ -145,7 +162,7 @@ def build(out):
     for name in ("images", "results"):
         (out / name).mkdir(exist_ok=True)
         for src in (ROOT / "docs" / name).iterdir():
-            if src.suffix in (".png", ".json"):
+            if src.suffix in (".png", ".json", ".zip"):
                 shutil.copyfile(src, out / name / src.name)
     records = json.loads((out / "images" / "gallery.json").read_text())
     (out / "index.html").write_text(page("South pole gallery", gallery(records), "gallery"))
@@ -179,8 +196,8 @@ def portable(out, dest):
         text,
     )
     text = re.sub(
-        r'href="results/([\w-]+\.json)"',
-        lambda m: f'download="{m[1]}" href="{uri(out / "results" / m[1], "application/json")}"',
+        r'href="results/([\w-]+\.(json|zip))"',
+        lambda m: f'download="{m[1]}" href="{uri(out / "results" / m[1], "application/" + m[2])}"',
         text,
     )
     text = text.replace('src="images/', 'data-asset="images/').replace(

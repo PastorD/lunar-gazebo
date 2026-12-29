@@ -82,7 +82,9 @@ PY
 
 ## Motion, contact and terrain streaming
 
-The motion tests held the fast mesh, terrain seed, heading and rim speed fixed. They ran for different durations so the two soft-contact cases would cross at least one terrain boundary.
+For a direct comparison, use the [three matched 18 s drives](soil.md#mons-mouton-traverse). They include the original logs, wheel forces and SCM rut map.
+
+The separate streaming tests below held the fast mesh, terrain seed, heading and rim speed fixed. Their different stop times let the soft-contact runs cross one or two terrain boundaries. Compare the shared 5 s sample when checking motion across these runs.
 
 ```bash
 for mode in rigid bekker-wong scm; do
