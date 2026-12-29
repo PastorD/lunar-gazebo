@@ -1,2 +1,5 @@
-# lunar-gazebo
-Lunar south pole terrain, photometry, wheel–soil interaction and PROMISE rover sensors for Gazebo Jetty.
+# Lunar Gazebo
+
+Gazebo Jetty simulation of the lunar south pole with the PROMISE rover.
+
+[Initial comparison of lunar simulators and sensor environments](docs/comparison.md)
