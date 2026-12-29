@@ -9,6 +9,7 @@ from PIL import Image, ImageStat
 
 from lunar_sim.dem import SITES
 from lunar_sim.photometry import MODELS
+from tools.feature import CASES
 from tools.site import GUIDES, build
 
 
@@ -68,7 +69,13 @@ def test_offline_export(tmp_path):
     dest = tmp_path / "guide.html"
     portable(site, dest)
     doc = dest.read_text()
-    assert doc.count("data:image/png;base64,") == 14
+    for suffix, mime in (("png", "png"), ("jpg", "jpeg")):
+        files = list((site / "images").glob("*." + suffix))
+        assert files and doc.count("data:image/" + mime + ";base64,") == len(files)
+    assert "data:text/plain;base64," in doc
+    assert 'data-feature="rock"' in doc and 'data-feature="crater"' in doc
+    assert 'data-asset="images/block-ogre.png"' in doc
+    assert 'data-asset="images/AS15-86-11670.jpg"' in doc
     assert "data:application/zip;base64," in doc
     assert 'class="traverse"' in doc
     assert "<!-- traverse-plot -->" not in doc
@@ -79,3 +86,33 @@ def test_offline_export(tmp_path):
     for link in parsed.refs:
         if link.startswith("#"):
             assert link == "#top" or link[1:] in parsed.ids
+
+
+def test_lab(tmp_path):
+    build(tmp_path)
+    page = tmp_path / "lab.html"
+    refs = Page(page).refs
+    assert {
+        "images/AS15-86-11670.jpg",
+        "images/S71-42955.jpg",
+        "images/as17-140-21497.jpg",
+        "images/viper43-003.jpg",
+        "images/combined_0000.png",
+        "lunasynth-LICENSE.txt",
+    } <= set(refs)
+    doc = page.read_text()
+    inputs = json.loads(
+        doc.split('<script class="feature-inputs" type="application/json">')[1].split("</script>")[
+            0
+        ]
+    )
+    assert len(inputs["packs"]) == 64 and len(inputs["lifetimes"]) == 116
+    assert inputs["cases"] == CASES
+    for case in CASES:
+        assert f'data-preset="{case}"' in doc
+        for camera in ("hapke", "ogre"):
+            name = f"images/{case}-{camera}.png"
+            assert name in refs
+            with Image.open(tmp_path / name) as frame:
+                assert frame.size == (768, 432)
+                assert ImageStat.Stat(frame).stddev[0] > 4

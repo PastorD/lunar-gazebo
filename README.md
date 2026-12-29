@@ -6,7 +6,7 @@ Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocke
 
 *Hapke at Mons Mouton with the Sun 5.51° above horizontal. Regional elevations come from LOLA. Individual nearby hazards are synthetic. [Reproduce this frame](docs/validation.md#reproduce-the-cover-image).*
 
-[Live gallery and field guide](https://pastord.github.io/lunar-gazebo/) · [ROS 2 commands](docs/ros2.md) · [Model benchmarks](docs/photometry.md#measured-shading-cost) · [Simulator comparison](docs/comparison.md) · [Terrain and DEMs](docs/terrain.md) · [Wheel–soil methods](docs/soil.md) · [Validation](docs/validation.md)
+[Live gallery and field guide](https://pastord.github.io/lunar-gazebo/) · [Interactive craters and rocks](https://pastord.github.io/lunar-gazebo/lab.html) · [ROS 2 commands](docs/ros2.md) · [Model benchmarks](docs/photometry.md#measured-shading-cost) · [Simulator comparison](docs/comparison.md) · [Terrain and DEMs](docs/terrain.md) · [Wheel–soil methods](docs/soil.md) · [Validation](docs/validation.md)
 
 ## Choose a starting point
 
@@ -128,7 +128,9 @@ The extra camera and lidar worker targets `--photo-hz 1` in simulation time and 
 
 [Explore eight south-polar sites](https://pastord.github.io/lunar-gazebo/) or [compare the six reflectance models](https://pastord.github.io/lunar-gazebo/#compare) at a fixed Mons Mouton pose. Each view includes camera parameters and a command to reproduce the frame.
 
-For offline use, download the **lunar-field-guide** artifact from a successful [Field guide and Pages run](https://github.com/PastorD/lunar-gazebo/actions/workflows/pages.yml). The self-contained HTML includes the slider and all seven guides. The workflow tests and builds the guide on pushes to main and on pull requests. To publish an update, run the workflow on main with **deploy** checked.
+[Generate a crater or rock](https://pastord.github.io/lunar-gazebo/lab.html) and inspect it in both native Gazebo and Hapke camera views. The [worked examples](docs/lab.md) include a reproducible command for each feature and comparisons with other lunar simulators and Apollo photography.
+
+For offline use, download the **lunar-field-guide** artifact from a successful [Field guide and Pages run](https://github.com/PastorD/lunar-gazebo/actions/workflows/pages.yml). The self-contained HTML includes both generators, camera frames, reference photos and all eight guides. The workflow tests and builds the guide on pushes to main and on pull requests. To publish an update, run the workflow on main with **deploy** checked.
 
 ```bash
 uv run --locked python -m tools.site --portable build/Lunar-Gazebo-Field-Guide.html

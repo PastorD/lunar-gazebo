@@ -1,0 +1,31 @@
+<form class="lab" data-feature="crater" hidden>
+  <div class="presets" role="group" aria-label="Crater presets">
+    <button type="button" data-preset="fresh">Fresh</button>
+    <button type="button" data-preset="worn">Worn</button>
+    <button type="button" data-preset="old">Old</button>
+    <button type="button" class="export" aria-label="Download crater geometry as OBJ">OBJ ↓</button>
+  </div>
+  <div class="workbench">
+    <div class="sample">
+      <canvas width="720" height="460" role="img" aria-label="Shaded crater geometry"></canvas>
+      <span>Geometry preview</span>
+      <svg viewBox="0 0 480 130" role="img" aria-label="Crater cross section"></svg>
+    </div>
+    <div class="knobs">
+      <label>Diameter <output></output><input name="diameter" type="range" min="0.5" max="12" step=".1" value="4"></label>
+      <label>Age <output></output><input name="age" type="range" min="0" max="100" value="35"></label>
+      <label>Fresh depth / diameter <output></output><input name="ratio" type="range" min="6" max="16" value="10"></label>
+      <label>Sun elevation <output></output><input name="sun" type="range" min="1" max="60" value="8"></label>
+      <dl>
+        <div><dt>Model age</dt><dd></dd></div>
+        <div><dt>Lifetime</dt><dd></dd></div>
+        <div><dt>Rim to floor</dt><dd></dd></div>
+        <div><dt>Mean ejecta count</dt><dd></dd></div>
+      </dl>
+    </div>
+  </div>
+  <details><summary>Render this crater in Gazebo</summary>
+    <p>Run from the checkout with Jetty installed. The simulation includes the seeded ejecta omitted from the preview.</p>
+    <pre><code></code></pre>
+  </details>
+</form>

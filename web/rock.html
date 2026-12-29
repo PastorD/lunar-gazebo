@@ -1,0 +1,35 @@
+<form class="lab" data-feature="rock" hidden>
+  <div class="presets" role="group" aria-label="Rock presets">
+    <button type="button" data-preset="low">Low rock</button>
+    <button type="button" data-preset="block">Block</button>
+    <button type="button" data-preset="coarse">Coarse block</button>
+    <button type="button" class="export" aria-label="Download rock geometry as OBJ">OBJ ↓</button>
+  </div>
+  <div class="workbench">
+    <div class="sample">
+      <canvas width="720" height="460" role="img" aria-label="Shaded rock geometry"></canvas>
+      <span>Geometry preview</span>
+      <div class="orbit">
+        <label>Orbit <output></output><input type="range" name="orbit" min="0" max="359" value="0"></label>
+        <label><input type="checkbox" name="wire"> Wireframe</label>
+      </div>
+      <dl>
+        <div><dt>Triangles</dt><dd></dd></div>
+        <div><dt>Exposed height</dt><dd></dd></div>
+      </dl>
+      <p class="cull" role="status" hidden></p>
+    </div>
+    <div class="knobs">
+      <label>Seed <output></output><input type="range" name="seed" min="0" max="63" value="5"></label>
+      <label>Diameter <output></output><input type="range" name="diameter" min=".07" max="2" step=".01" value=".8"></label>
+      <label>Origin<select name="origin"><option value="background">Background</option><option value="ejecta" selected>Ejecta</option></select></label>
+      <label>Terrain grid<select name="step"><option value="0.025">2.5 cm</option><option value="0.0625">6.25 cm</option><option value="0.125">12.5 cm</option><option value="0.25">25 cm</option></select></label>
+      <label>Construction step<select name="stage"><option value="0">1 · Icosphere</option><option value="1">2 · Superellipsoid</option><option value="2">3 · Fracture planes</option><option value="3" selected>4 · Surface chips</option></select></label>
+      <label>Sun elevation <output></output><input name="sun" type="range" min="1" max="60" value="8"></label>
+    </div>
+  </div>
+  <details><summary>Render this rock in Gazebo</summary>
+    <p>Run from the checkout with Jetty installed. The simulator always uses the final chipped surface and the fixed camera. Orbit and wireframe control only the preview.</p>
+    <pre><code></code></pre>
+  </details>
+</form>

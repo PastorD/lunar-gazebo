@@ -11,12 +11,16 @@ from pathlib import Path
 import markdown
 from latex2mathml.converter import convert
 
+from tools.feature import CASES
+from tools.geometry_inputs import crater_lifetimes, rock_pack
+
 ROOT = Path(__file__).resolve().parents[1]
 GUIDES = {
     "start": ("Getting started", "Build Jetty plugins, select a site and run a simulation."),
     "photometry": ("Photometry", "Compare reflectance laws, Sun angles and compute costs."),
     "soil": ("Terramechanics", "Compare three Mons Mouton drives, wheel loads and SCM ruts."),
     "terrain": ("DEM & terrain", "Trace elevation sampling, crater erosion and rock generation."),
+    "lab": ("Craters & rocks", "Erode a crater, fracture a rock and compare the camera views."),
     "ros2": ("ROS 2", "Drive six wheels, steer and read sensor topics."),
     "validation": ("Validation", "Reproduce camera, lidar and mobility measurements."),
     "comparison": ("Simulator review", "Compare the methods and licenses of eight projects."),
@@ -37,6 +41,7 @@ def page(title, body, active=""):
         for key, link, name in [
             ("gallery", "index.html", "Gallery"),
             ("compare", "index.html#compare", "Compare models"),
+            ("lab", "lab.html", "Craters & rocks"),
             ("guide", "index.html#guides", "Field guide"),
         ]
     )
@@ -105,6 +110,10 @@ def traverse_plot():
 
 def guide(key):
     text = (ROOT / "README.md" if key == "start" else ROOT / "docs" / (key + ".md")).read_text()
+    if key == "lab":
+        text = text.replace(
+            "[Open the interactive guide](https://pastord.github.io/lunar-gazebo/lab.html) · ", ""
+        )
     if key == "start":
         text = (
             "# Getting started\n\n"
@@ -130,7 +139,8 @@ def guide(key):
 
     tokens = re.split(r"(```[\s\S]*?```|`[^`\n]*`)", text)
     text = "".join(
-        t if i % 2 else re.sub(r"(\$\$?)(.+?)\1", math, t, flags=re.DOTALL) for i, t in enumerate(tokens)
+        t if i % 2 else re.sub(r"(\$\$?)(.+?)\1", math, t, flags=re.DOTALL)
+        for i, t in enumerate(tokens)
     )
     md = markdown.Markdown(
         extensions=["fenced_code", "tables", "toc", "sane_lists"],
@@ -139,6 +149,17 @@ def guide(key):
     body = md.convert(text)
     if key == "soil":
         body = body.replace("<!-- traverse-plot -->", traverse_plot())
+    if key == "lab":
+        inputs = {
+            "lifetimes": crater_lifetimes(),
+            "packs": [rock_pack(i) for i in range(64)],
+            "cases": CASES,
+        }
+        data = json.dumps(inputs, separators=(",", ":"))
+        body += f'<script class="feature-inputs" type="application/json">{data}</script>'
+        for kind in ("crater", "rock"):
+            controls = (ROOT / "web" / (kind + ".html")).read_text()
+            body = body.replace(f"<!-- {kind}-lab -->", controls)
     for i, expr in enumerate(formulas):
         body = body.replace(f"FORMULAX{i}X", expr)
     body = body.replace("<table>", '<div class="scroll"><table>').replace(
@@ -151,7 +172,7 @@ def guide(key):
     return page(
         GUIDES[key][0],
         f'<div class="guide-layout"><aside><p class="eyebrow">FIELD GUIDE</p>{links}</aside><article>{body.replace("</h1>", "</h1><details><summary>On this page</summary>" + md.toc + "</details>", 1)}</article></div>',
-        "guide",
+        "lab" if key == "lab" else "guide",
     )
 
 
@@ -159,8 +180,12 @@ def build(out):
     out.mkdir(exist_ok=True, parents=True)
     (out / ".nojekyll").touch()
     versions = {}
-    for name in ("style.css", "site.js"):
-        shutil.copyfile(ROOT / "web" / name, out / name)
+    bundles = {
+        "style.css": ["style.css", "lab.css"],
+        "site.js": ["site.js", "geometry.js", "crater_preview.js", "rock_preview.js", "lab.js"],
+    }
+    for name, sources in bundles.items():
+        (out / name).write_text("\n".join((ROOT / "web" / f).read_text() for f in sources))
         versions[name] = hashlib.sha256((out / name).read_bytes()).hexdigest()[:12]
 
     def write_page(filename, content):
@@ -169,10 +194,11 @@ def build(out):
             content = content.replace(f'="{name}"', f'="{name}?v={digest}"')
         (out / filename).write_text(content)
 
+    shutil.copyfile(ROOT / "docs/lunasynth-LICENSE.txt", out / "lunasynth-LICENSE.txt")
     for name in ("images", "results"):
         (out / name).mkdir(exist_ok=True)
         for src in (ROOT / "docs" / name).iterdir():
-            if src.suffix in (".png", ".json", ".zip"):
+            if src.suffix in (".png", ".jpg", ".json", ".zip"):
                 shutil.copyfile(src, out / name / src.name)
     records = json.loads((out / "images" / "gallery.json").read_text())
     write_page("index.html", page("South pole gallery", gallery(records), "gallery"))
@@ -187,7 +213,11 @@ def portable(out, dest):
     def uri(file, mime):
         return "data:" + mime + ";base64," + base64.b64encode(file.read_bytes()).decode()
 
-    images = {f"images/{p.name}": uri(p, "image/png") for p in (out / "images").glob("*.png")}
+    images = {
+        f"images/{p.name}": uri(p, "image/png" if p.suffix == ".png" else "image/jpeg")
+        for p in (out / "images").iterdir()
+        if p.suffix in (".png", ".jpg")
+    }
     parts = []
     for key in ["index", *GUIDES]:
         code = (out / (key + ".html")).read_text()
@@ -209,6 +239,10 @@ def portable(out, dest):
         r'href="results/([\w-]+\.(json|zip))"',
         lambda m: f'download="{m[1]}" href="{uri(out / "results" / m[1], "application/" + m[2])}"',
         text,
+    )
+    license_uri = uri(out / "lunasynth-LICENSE.txt", "text/plain")
+    text = text.replace(
+        'href="lunasynth-LICENSE.txt"', f'download="lunasynth-LICENSE.txt" href="{license_uri}"'
     )
     text = text.replace('src="images/', 'data-asset="images/').replace(
         'href="images/', 'data-file="images/'

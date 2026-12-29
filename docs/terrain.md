@@ -2,6 +2,8 @@
 
 Start with a local east–north–up height function from the LOLA DEM. The regional ridges and their positions come from the selected site. The small craters, clasts and surface roughness form a seeded realization of plausible hazards. Their individual locations, ages and shapes are synthetic. Do not use a generated site as a hazard map for flight.
 
+[Try the crater and rock generators](lab.md). Change the geometry and illumination, then compare the results with Gazebo camera frames and Apollo photographs.
+
 ## Site selection and measured elevation
 
 The loader follows the [MoonFall polar map](https://github.com/PastorD/moonfall-drone-models/blob/d57265fd31329687578425bb28635d264e6365c2/web/site/polar.js). It reads the full [LOLA LDEM_80S_80M raster](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) and, when the origin falls inside a supported site, the site's adjusted 5 m surface from [NASA GSFC PGDA product 78](https://pgda.gsfc.nasa.gov/products/78). These are LRO Lunar Orbiter Laser Altimeter products. Source URLs and SHA-256 values for each run are recorded in `scene.json`. Files are verified before atomic placement in the cache. Use `--regional-only` for the regional product alone.
