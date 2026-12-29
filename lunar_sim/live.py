@@ -7,12 +7,18 @@ import os
 import signal
 import subprocess
 import time
+import sys
 import xml.etree.ElementTree as ET
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+
+# Supply Ubuntu's binary Jetty bindings after uv-managed project packages.
+# Do not shadow the project's pinned NumPy and protobuf with system versions.
+if Path("/usr/lib/python3/dist-packages/gz").is_dir():
+    sys.path.append("/usr/lib/python3/dist-packages")
 from gz.msgs.boolean_pb2 import Boolean
 from gz.msgs.entity_factory_v_pb2 import EntityFactory_V
 from gz.msgs.entity_pb2 import Entity
@@ -75,12 +81,12 @@ class Bridge:
         if scene.cfg.sensors:
             if photometric:
                 self.ray_cloud = self.node.advertise("/lunar/os1/points", PointCloudPacked)
-            self.cloud = self.node.advertise("/promise/os1/points_masked", PointCloudPacked)
-            self.node.subscribe(LaserScan, "/promise/os1", self.on_scan)
+            self.cloud = self.node.advertise("/rover/os1/points_masked", PointCloudPacked)
+            self.node.subscribe(LaserScan, "/rover/os1", self.on_scan)
             for name in scene.cfg.cameras:
                 if record:
                     self.node.subscribe(
-                        Image, "/promise/" + name, lambda msg, k=name: self.images.update({k: msg})
+                        Image, "/rover/" + name, lambda msg, k=name: self.images.update({k: msg})
                     )
                 if photometric:
                     self.publishers[name] = (
@@ -91,9 +97,9 @@ class Bridge:
         self.log.write("time_s,x_m,y_m,z_m,window_updates\n")
 
     def pose(self, msg):
-        poses = {p.name: p for p in msg.pose if p.name in ("promise", "head_pitch_link")}
+        poses = {p.name: p for p in msg.pose if p.name in ("rover", "head_pitch_link")}
         if len(poses) == 2:
-            base = matrix(poses["promise"])
+            base = matrix(poses["rover"])
             head = base @ matrix(poses["head_pitch_link"])
             self.latest = (msg.header, base, head)
             stamp = msg.header.stamp
@@ -253,7 +259,10 @@ class Bridge:
                 last_render = -1.0e9
             last = t
             self.log.write(f"{t},{x},{y},{z},{self.rolling}\n")
+            previous = self.ray
             self.refresh(x, y)
+            if previous is not None and previous is not self.ray:
+                pool.submit(previous.close)
             if self.publishers and rendering is None and (t - last_render >= 1 / rate):
                 if self.ray is None:
                     self.ray = RaySensors(self.scene)
@@ -297,7 +306,11 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
     try:
         bridge = Bridge(scene, rate > 0, record)
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="lunar-sensors") as pool:
-            bridge.loop(process, pool, rate, disc_samples, until, timeout)
+            try:
+                bridge.loop(process, pool, rate, disc_samples, until, timeout)
+            finally:
+                if bridge.ray is not None:
+                    pool.submit(bridge.ray.close).result()
     finally:
         if process.poll() is None:
             # The gz sim launcher can own both a GUI and a server child.

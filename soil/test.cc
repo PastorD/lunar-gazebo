@@ -37,6 +37,8 @@ int main()
   const Raster flat{2, 2, -2, -2, 4, {0, 0, 0, 0}};
   const Raster ramp{2, 2, -2, -2, 4, {-0.2, 0.2, -0.2, 0.2}};
   Wheel wheel{};
+  // Use 17 complete SCM columns centered on y = 0 for the analytic check.
+  wheel.width = .34;
   wheel.center.z = wheel.radius - .01;
   Soil s;
   Contact model(s);

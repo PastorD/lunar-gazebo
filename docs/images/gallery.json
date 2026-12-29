@@ -1,0 +1,159 @@
+[
+  {
+    "site": "mouton",
+    "name": "Mons Mouton",
+    "lat": -85.42088,
+    "lon": 31.6218,
+    "hour": 14,
+    "season": 270.0,
+    "yaw": 0,
+    "pitch": 10,
+    "seed": 42,
+    "models": [
+      "lambert",
+      "lommel_seeliger",
+      "lroc4",
+      "lroc7",
+      "shkuratov",
+      "hapke"
+    ],
+    "elevation": 5.505,
+    "azimuth": 329.859,
+    "datum": 6417.5,
+    "grid": "20",
+    "radius_km": 80.0
+  },
+  {
+    "site": "shackleton",
+    "name": "Shackleton rim",
+    "lat": -89.7668,
+    "lon": -171.87,
+    "hour": 18,
+    "season": 270.0,
+    "yaw": 135,
+    "pitch": 9,
+    "seed": 44,
+    "models": [
+      "hapke"
+    ],
+    "elevation": 1.542,
+    "azimuth": 269.994,
+    "datum": 769.7,
+    "grid": "04",
+    "radius_km": 80.0
+  },
+  {
+    "site": "malapert",
+    "name": "Malapert massif",
+    "lat": -85.9948,
+    "lon": -0.23578,
+    "hour": 12,
+    "season": 270.0,
+    "yaw": 225,
+    "pitch": 12,
+    "seed": 47,
+    "models": [
+      "hapke"
+    ],
+    "elevation": 5.547,
+    "azimuth": 0.0,
+    "datum": 4783.8,
+    "grid": "23",
+    "radius_km": 80.0
+  },
+  {
+    "site": "pole",
+    "name": "South Pole",
+    "lat": -90.0,
+    "lon": 0.0,
+    "hour": 6,
+    "season": 270.0,
+    "yaw": 270,
+    "pitch": 10,
+    "seed": 43,
+    "models": [
+      "hapke"
+    ],
+    "elevation": 1.542,
+    "azimuth": 90.0,
+    "datum": 1289.4,
+    "grid": "04",
+    "radius_km": 80.0
+  },
+  {
+    "site": "connecting",
+    "name": "Connecting Ridge",
+    "lat": -89.4632,
+    "lon": -137.49,
+    "hour": 14,
+    "season": 270.0,
+    "yaw": 270,
+    "pitch": 8,
+    "seed": 45,
+    "models": [
+      "hapke"
+    ],
+    "elevation": 2.007,
+    "azimuth": 329.992,
+    "datum": 1944.8,
+    "grid": "01",
+    "radius_km": 80.0
+  },
+  {
+    "site": "gerlache",
+    "name": "de Gerlache rim",
+    "lat": -88.6834,
+    "lon": -67.9321,
+    "hour": 6,
+    "season": 270.0,
+    "yaw": 180,
+    "pitch": 10,
+    "seed": 46,
+    "models": [
+      "hapke"
+    ],
+    "elevation": 1.542,
+    "azimuth": 90.035,
+    "datum": 1793.7,
+    "grid": "11",
+    "radius_km": 80.0
+  },
+  {
+    "site": "cabeus",
+    "name": "Cabeus",
+    "lat": -86.9243,
+    "lon": -71.5651,
+    "hour": 14,
+    "season": 270.0,
+    "yaw": 225,
+    "pitch": 11,
+    "seed": 49,
+    "models": [
+      "hapke"
+    ],
+    "elevation": 4.205,
+    "azimuth": 329.923,
+    "datum": -2231.1,
+    "grid": null,
+    "radius_km": 80.0
+  },
+  {
+    "site": "nobile",
+    "name": "Nobile rim",
+    "lat": -85.4381,
+    "lon": 37.36667,
+    "hour": 6,
+    "season": 270.0,
+    "yaw": 135,
+    "pitch": 6,
+    "seed": 48,
+    "models": [
+      "hapke"
+    ],
+    "elevation": 1.537,
+    "azimuth": 90.123,
+    "datum": 5945.0,
+    "grid": null,
+    "radius_km": 80.0
+  }
+]

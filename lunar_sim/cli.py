@@ -1,12 +1,11 @@
 """Generate, drive or ray trace a lunar site."""
 
 import argparse
-import os
 from pathlib import Path
 
 from .dem import SITES
 from .photometry import MODELS
-from .promise import CAMERAS
+from .rover import CAMERAS
 from .world import Config, Scene
 
 
@@ -15,12 +14,6 @@ def parser():
         description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
     p.add_argument("action", choices=["build", "run", "snapshot"])
-    p.add_argument(
-        "--promise",
-        type=Path,
-        default=Path(os.getenv("PROMISE_ROOT", "../promise-rover-models")),
-        help="PROMISE repository or promise_description directory",
-    )
     p.add_argument(
         "--out", type=Path, default=Path("output"), help="specific directory for this run"
     )
@@ -53,6 +46,15 @@ def parser():
     p.add_argument("--speed", type=float, default=0.0, help="commanded wheel peripheral speed, m/s")
     p.add_argument(
         "--soil", choices=["rigid", "bekker-wong", "scm"], default="rigid", help="contact model"
+    )
+    p.add_argument(
+        "--backend",
+        choices=("cpu", "gpu", "gl"),
+        default="cpu",
+        help="photometry via NumPy, hardware OpenGL compute, or OpenGL allowing software",
+    )
+    p.add_argument(
+        "--pitch", type=float, default=0, help="snapshot head pitch in degrees, positive down (±35)"
     )
     p.add_argument("--model", choices=MODELS, default="hapke", help="ray-traced camera response")
     p.add_argument(
@@ -99,6 +101,8 @@ def parser():
 def main():
     p = parser()
     a = p.parse_args()
+    if a.pitch and a.action != "snapshot":
+        p.error("--pitch is for snapshots. Use the head pitch joint to control a live rover")
     if a.compare and a.action != "snapshot":
         p.error("--compare requires snapshot")
     if a.physics_only and (a.record or a.action == "snapshot"):
@@ -107,7 +111,6 @@ def main():
         p.error("invalid sample count, spawn radius, rate or duration")
     lat, lon = a.location or SITES[a.site]
     cfg = Config(
-        promise=a.promise,
         out=a.out,
         cache=a.cache,
         lat=lat,
@@ -119,6 +122,8 @@ def main():
         quality=a.quality,
         soil=a.soil,
         model=a.model,
+        backend=a.backend,
+        pitch=a.pitch,
         speed=a.speed,
         width=a.width,
         aa=a.aa,

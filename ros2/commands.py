@@ -1,0 +1,63 @@
+"""ROS 2 Float64 command relay for Jetty on Noble, without a second simulator install."""
+
+from math import isfinite
+from pathlib import Path
+import sys
+import time
+
+import yaml
+
+
+def bindings():
+    entries = yaml.safe_load(Path(__file__).with_name("bridge.yaml").read_text())
+    return [e for e in entries if e["direction"] == "ROS_TO_GZ"]
+
+
+def main():
+    if Path("/usr/lib/python3/dist-packages/gz").is_dir():
+        sys.path.append("/usr/lib/python3/dist-packages")
+    import rclpy
+    from std_msgs.msg import Float64
+    from gz.transport import Node
+    from gz.msgs.double_pb2 import Double
+
+    rclpy.init()
+    node = rclpy.create_node("lunar_commands")
+    transport = Node()
+    pubs = {
+        e["ros_topic_name"]: transport.advertise(e["gz_topic_name"], Double) for e in bindings()
+    }
+    wheel = "/rover/wheel_speed"
+    last_drive = None
+
+    def forward(msg, topic):
+        nonlocal last_drive
+        if not isfinite(msg.data):
+            node.get_logger().warning("Ignored a non-finite target")
+            return
+        if topic == wheel:
+            last_drive = time.monotonic()
+        pubs[topic].publish(Double(data=msg.data))
+
+    def stop_if_idle():
+        nonlocal last_drive
+        if last_drive is not None and time.monotonic() - last_drive > 0.75:
+            pubs[wheel].publish(Double(data=0.0))
+            last_drive = None
+
+    for topic in pubs:
+        node.create_subscription(Float64, topic, lambda msg, t=topic: forward(msg, t), 1)
+    node.create_timer(0.1, stop_if_idle)
+    node.get_logger().info("Lunar command bridge ready. Wheel watchdog is 0.75 seconds.")
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        pubs[wheel].publish(Double(data=0.0))
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

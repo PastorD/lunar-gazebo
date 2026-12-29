@@ -1,0 +1,94 @@
+{
+  "processor": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)",
+  "vendor": "Mesa",
+  "gl_version": "4.5 (Core Profile) Mesa 25.0.7-2+deb13u1",
+  "software_renderer": true,
+  "python": "3.12.16",
+  "numpy": "2.6.0",
+  "moderngl": "5.13.0",
+  "samples": 65536,
+  "seed": 42,
+  "repeat": 9,
+  "description": "Median shading milliseconds. GL total includes host packing, upload, compute and readback. Separate synchronized stage medians are nonadditive. Excludes Embree and Gazebo.",
+  "models": {
+    "lambert": {
+      "cpu_ms": 9.975652,
+      "gl_total_ms": 3.896701,
+      "cpu_over_gl": 2.56,
+      "stages_ms": {
+        "pack": 2.262275,
+        "upload": 0.299088,
+        "dispatch": 0.439369,
+        "readback": 0.030403
+      },
+      "max_abs_if": 1.3451536905184636e-08,
+      "rms_if": 2.2417675369799504e-09
+    },
+    "lommel_seeliger": {
+      "cpu_ms": 8.213965,
+      "gl_total_ms": 3.053372,
+      "cpu_over_gl": 2.6901,
+      "stages_ms": {
+        "pack": 2.245497,
+        "upload": 0.300055,
+        "dispatch": 0.42147,
+        "readback": 0.028461
+      },
+      "max_abs_if": 3.6347062096209193e-07,
+      "rms_if": 8.572549193433839e-09
+    },
+    "lroc4": {
+      "cpu_ms": 8.352108,
+      "gl_total_ms": 3.337131,
+      "cpu_over_gl": 2.5028,
+      "stages_ms": {
+        "pack": 2.042341,
+        "upload": 0.29891,
+        "dispatch": 0.547817,
+        "readback": 0.031906
+      },
+      "max_abs_if": 1.7664311437182167e-07,
+      "rms_if": 3.439264480511913e-08
+    },
+    "lroc7": {
+      "cpu_ms": 8.893059,
+      "gl_total_ms": 3.044648,
+      "cpu_over_gl": 2.9209,
+      "stages_ms": {
+        "pack": 2.081757,
+        "upload": 0.263684,
+        "dispatch": 0.560642,
+        "readback": 0.033513
+      },
+      "max_abs_if": 7.480988364616525e-07,
+      "rms_if": 7.857479378201515e-08
+    },
+    "shkuratov": {
+      "cpu_ms": 15.597941,
+      "gl_total_ms": 3.830669,
+      "cpu_over_gl": 4.0719,
+      "stages_ms": {
+        "pack": 2.123933,
+        "upload": 0.30778,
+        "dispatch": 0.61782,
+        "readback": 0.03078
+      },
+      "max_abs_if": 3.963341907775586e-06,
+      "rms_if": 3.058336057076794e-07
+    },
+    "hapke": {
+      "cpu_ms": 16.624831,
+      "gl_total_ms": 2.834129,
+      "cpu_over_gl": 5.8659,
+      "stages_ms": {
+        "pack": 1.322748,
+        "upload": 0.221975,
+        "dispatch": 0.727686,
+        "readback": 0.024703
+      },
+      "max_abs_if": 1.2943015736954777e-07,
+      "rms_if": 8.812195040857811e-09
+    }
+  }
+}

@@ -56,7 +56,7 @@ struct Wheel
 {
   Vec center;
   Vec axis{0, 1, 0}, velocity{}, omega{};
-  double radius{0.26345}, width{0.341};
+  double radius{0.26}, width{0.32};
 };
 
 struct Reaction

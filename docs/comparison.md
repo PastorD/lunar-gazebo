@@ -2,7 +2,7 @@
 
 Reviewed 29 December 2026 using project source, documentation and mission reports. This compares available methods and integration requirements. No performance ranking is implied. The projects use different scenes, hardware, soil parameters and sensor calibrations.
 
-For a **PROMISE rover running in Gazebo**, the closest mission precedent is NASA Ames' VIPER simulator. **JPL DARTS Lab** offers the most directly relevant public reference for both nonlinear wheel–soil contact and lunar reflectance. **Chrono** provides an independent soil model for cross-checks. **OmniLRS** shows how to combine large-scale terrain with local synthetic detail.
+For a **lunar rover running in Gazebo**, the closest mission precedent is NASA Ames' VIPER simulator. **JPL DARTS Lab** offers the most directly relevant public reference for both nonlinear wheel–soil contact and lunar reflectance. **Chrono** provides an independent soil model for cross-checks. **OmniLRS** shows how to combine large-scale terrain with local synthetic detail.
 
 ## Rover simulators and sensor environments
 
@@ -40,6 +40,6 @@ The packaging records for [core](https://gitlab.com/darts_lab/modules/core/-/blo
 
 ## How this repository fits
 
-[Gazebo Jetty](https://gazebosim.org/docs/jetty/install/) supplies gz-sim 10, [standard sensors](https://gazebosim.org/docs/jetty/sensors/) and an [Apache-2.0 simulator](https://github.com/gazebosim/gz-sim). PROMISE can use the normal Gazebo rigid contact path or the separate wheel–soil system here. The native OGRE 2 camera uses PBR materials. The additional Python/Embree path evaluates [lunar radiance factors](photometry.md) on mesh intersections. Keep those outputs distinct when measuring speed, range agreement, shadow geometry and image brightness.
+[Gazebo Jetty](https://gazebosim.org/docs/jetty/install/) supplies gz-sim 10, [standard sensors](https://gazebosim.org/docs/jetty/sensors/) and an [Apache-2.0 simulator](https://github.com/gazebosim/gz-sim). A rover can use the normal Gazebo rigid contact path or the separate wheel–soil system here. The native OGRE 2 camera uses PBR materials. The additional Python/Embree path evaluates [lunar radiance factors](photometry.md) on mesh intersections. Keep those outputs distinct when measuring speed, range agreement, shadow geometry and image brightness.
 
 A useful validation sequence is to fix a DEM and pose, compare the ridge silhouette and shadow boundary against an orbital image, then compare radiance with exposure held constant. Separately run steady-slip wheel tests and a second pass in the same tracks. This separates map, photometry and soil errors before they combine in a full rover traverse.

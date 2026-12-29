@@ -19,13 +19,62 @@ The loader follows the [MoonFall polar map](https://github.com/PastorD/moonfall-
 
 These are interpolated heights above the 1,737,400 m reference radius. Displayed precision helps reproduce sampling. Actual terrain uncertainty is larger. Arbitrary locations can also select grid 07. The six local products in [dem.py](../lunar_sim/dem.py) are a subset of PGDA. The loader chooses the best available interior margin at startup, with a smooth transition to the regional grid over the outer 500 m. A long drive across a site boundary falls back to the regional grid. Restart at a new origin to switch sites.
 
-The regional raster is 7,600 × 7,600 little-endian 16-bit integers scaled by 0.5 m. Sample centres are at half-pixel offsets. Coordinates project from the local tangent plane into south polar stereographic MOON_ME. The polar origin lies between the four central pixels. Regional heights include the drop relative to the local tangent plane, approximately 1.84 km at 80 km. The projected grid and vertical curvature are suitable for a local drive. The dynamics use uniform vertical gravity, so reset the origin for long traverses.
+### Reproduce a site and inspect its coverage
 
-The local mesh joins concentric rings out to `--radius-km`. The 90 or 240 radial samples are for geometry and silhouettes. A separate DEM calculation samples the horizon every 0.5° in azimuth, measured clockwise from north. It samples range at 5 m steps near a detailed site and 40 m farther out. Every row of `horizon.csv` reports the highest elevation angle, its range and whether the requested radius is covered. This profile excludes synthetic rocks, the cleared launch pad and local shadows. The outer mesh is visual only. Beyond the raster it drops triangles instead of extrapolating. The coarser rings can miss a narrow ridge even when the horizon table resolves it. To check for distant occluders, compare the profile at 80 and 150 km.
+```bash
+uv run --locked lunar snapshot --site mouton --quality fine --width 896 \
+  --cameras left --pitch 10 --aa 2 --disc-samples 5 --out output/mouton
+uv run --locked lunar snapshot --location -89.4632 -137.49 --radius-km 150 \
+  --quality standard --width 640 --cameras left --out output/ridge
+```
+
+The first command recreates the Mons Mouton gallery view. Open `scene.json` in the output directory first. Check `site`, `datum_m`, `dem_sources`, `horizon_coverage`, `ridge_range_m` and `sun_disc_fraction`. These identify the source grid, reference height and whether terrain blocks the Sun from a nominal position 2 m above the site. Use `--cache DIR` to share terrain downloads across experiments. The default cache is `~/.cache/lunar-gazebo`. Each cached file is rechecked against its expected SHA-256 before use. A failed transfer leaves the prior file untouched. For field use, run a small snapshot at each required site before going offline.
+
+The regional raster is 7,600 × 7,600 little-endian 16-bit integers scaled by 0.5 m. The 5 m products are memory-mapped floating-point GeoTIFFs. The cache holds the complete regional grid and the local grids that have been used. Sampling touches the parts needed by the selected site and viewing radius.
+
+### Projection, interpolation and curvature
+
+Use planetocentric latitude from −90° to −80.2° and longitude from −180° to +180° east. At the pole, longitude sets the orientation of the horizontal axes. The simulation uses local east, north and up in metres. The map uses south polar stereographic coordinates in the Moon's mean Earth/polar axis frame (MOON_ME). Its positive X axis points along 90° east and positive Y along 0° longitude.
+
+1. For local east and north offsets $e,n$, let $p$ be latitude plus 90° and $l$ longitude, both converted to radians. With lunar reference radius $R$, set $L=\sqrt{R^2+e^2+n^2}$, $k=2R/(L+R\cos p-n\sin p)$ and $q=R\sin p+n\cos p$. Project the ray from the lunar centre through the tangent plane to $X=k(e\cos l+q\sin l)$ and $Y=k(q\cos l-e\sin l)$.
+2. Bilinearly sample the regional grid at column $3799.5+X/80$ and row $3799.5-Y/80$. The fractional offset places the pole between the four central pixels. For a fine product with upper-left corner $X_0,Y_0$, the corresponding coordinates are $(X-X_0)/5-0.5$ and $(Y_0-Y)/5-0.5$.
+3. Let $t$ be distance from the fine grid's outer pixel centres in units of 500 m, clamped to 0–1. Blend fine and coarse heights with $w=t^2(3-2t)$ and $h=(1-w)h_{80}+wh_5$. Missing, nonfinite or implausible fine elevations of absolute value 15 km or larger fall back to the regional grid. A point outside the regional raster has no elevation.
+4. Subtract the origin's absolute elevation $h_0$ and account for curvature using $z=(R+h)R/L-(R+h_0)$. At 80 km, a constant-height reference surface falls approximately 1.84 km below the tangent plane. The dynamics still use uniform vertical gravity. Reset the origin for long traverses.
+
+### How far should the DEM extend?
+
+The local mesh joins a regional surface with 90 radial samples in fast mode and 240 in standard or fine mode. Ring spacing grows geometrically with distance. The first ring follows the local mesh boundary exactly. Subsequent rings approach a circle. Regional triangles with missing elevations are omitted. The outer mesh is visual only in Gazebo. The separate terrain ray tracer uses it for visibility and range tests.
+
+The horizon calculation samples the DEM directly every 0.5° clockwise from north. Along each bearing it evaluates ranges starting at 5 m. The spacing is 5 m within 6 km of a detailed site and 40 m elsewhere. The elevation angle for azimuth $a$ and range $r$ is
+
+$$
+\alpha(a,r)=\operatorname{atan2}\left(z(r\sin a,r\cos a)-z(0,0)-2,\ r\right).
+$$
+
+Each row of `horizon.csv` reports the highest sampled angle, its range and whether the requested radius is covered. This profile excludes synthetic rocks, the cleared launch pad and local shadows. The coarser rendered rings can miss a narrow ridge even when the horizon table resolves it.
+
+**Check convergence for the relevant Sun bearing.** At Mons Mouton, increasing the search radius from 80 to 150 km raised the estimated horizon in 17 of 720 directions. The largest increase was 0.330° at azimuth 292°, from −4.869° to −4.539°. The most distant sample won at that bearing, so the horizon could rise again beyond 150 km. A complete coverage flag only verifies the requested extent. The following check helps identify where the default radius affects a scenario.
+
+```bash
+uv run --locked python - <<'PY'
+from pathlib import Path
+import numpy as np
+from lunar_sim.dem import PolarDEM, SITES
+
+dem = PolarDEM(*SITES["mouton"], Path.home() / ".cache/lunar-gazebo")
+az = np.arange(0., 360., 0.5)
+low, _, ok80 = dem.horizon(az, 80_000)
+high, ridge, ok150 = dem.horizon(az, 150_000)
+for i in np.flatnonzero(ok80 & ok150 & (high - low > 0.25)):
+    print(f"{az[i]:.1f}°   change {high[i]-low[i]:.3f}°   range {ridge[i]/1000:.2f} km")
+PY
+```
+
+## Terrain generation and streaming
 
 During `lunar run`, the simulator pauses at a window transition, submits a batch of new static models, removes superseded models, refreshes the contact raster where used and resumes. The ray tracer rebuilds its acceleration structure on the next exposure. Active tiles stay bounded. Generated mesh files remain in the output directory so backtracking and inspection are possible. Regenerate in a fresh directory when changing the site or seed.
 
-## Rolling mesh
+### Rolling mesh
 
 ```python
 from lunar_sim.terrain import Terrain, Level, RollingWindow
@@ -87,10 +136,35 @@ The sparse background uses the Surveyor VI fit from [NASA SLS-SPEC-159 Rev I, Ta
 | Mean extra fragment count | $0.9D^2(1-f)^3$ before overlap removal |
 | Location | Uniform azimuth and radial probability density proportional to $u^{-2}$ between 1 and 4 radii, giving areal density proportional to $u^{-3}$ |
 | Diameter | Truncated cumulative exponent −3.2 and upper limit $\min(2,0.17D u^{-0.6})$ metres |
-| Shape | Subdivided superellipsoid with randomized fracture planes, aspect ratio and burial, 80 faces below 22 cm or 320 above |
+| Shape | Subdivided superellipsoid with eight randomized fracture planes, coherent surface chips, aspect ratio and burial |
 | Exposure | Height above ground drawn from $0.46\pm0.18$ diameters, clipped to 0.19–0.89, with another 0.22 diameters buried |
 
 The coefficients, radial extent and age dependence are tunable approximations. The large-boulder NAC measurements do not directly measure centimetre-scale fragments in south-polar regolith. `rock_density` scales both populations. Inspect `surface.rocks(x0, y0, x1, y1)` to retrieve each rock's source crater ID or `None` for the background. At the origin, the 128 m square using seed 42 and a 2.4 m pad contains 3,400 rocks ≥10 cm before LOD culling. Of these, 399 are synthetic ejecta.
+
+### Rock geometry and level of detail
+
+The clast generator subdivides a 20-face icosahedron. Each subdivision splits every triangle into four, giving 320, 1,280 or 5,120 triangles per visible rock. The seed fixes the superellipsoid exponent, eight clipping planes, aspect ratio, azimuth and exposure. Ejecta receive a higher shape exponent for more angular fragments. Three directional waves perturb the broad facets and three narrower bands cut chips into them. These details change the silhouette and cast shadows. Finer surface grain comes from material maps.
+
+| Terrain pitch | Under 22 cm | 22 to under 60 cm | At least 60 cm |
+|---|---:|---:|---:|
+| 2.5 cm, fine inner ring | 1,280 | 5,120 | 5,120 |
+| 5 or 6.25 cm | 320 | 1,280 | 5,120 |
+| 12.5 cm, fast inner ring | 320 | 320 | 1,280 |
+| 25 cm or coarser | 320 | 320 | 320 |
+
+The triangle counts apply after culling. Each tile drops rocks smaller than the larger of 7 cm and 0.8 times its grid interval. For example, the standard outer ring contains rocks at least 40 cm across. Both physical collisions and optical intersections use the retained mesh. For studies of small obstacles near the wheels, prefer fine mode and inspect the culling limits.
+
+Each clast is normalized against its highest-resolution shape. Coarser levels retain a subset of those same vertices. The clast's base follows the rendered ground triangle at its centre, including transition cells, so the absolute vertical position may still shift when the ground mesh changes. Cylindrical UVs are split at the wrap seam and at the poles. Area-weighted geometric normals are shared across duplicates to avoid a visible seam under grazing illumination.
+
+**Measured at Mons Mouton.** The 128 m square centred on the start, using seed 42 and a 2.4 m cleared radius, produced the following rock meshes. The previous triangle counts use the earlier 80/320-face rule on the same retained rocks.
+
+| Quality | Rocks | Previous triangles | Current triangles | Ratio |
+|---|---:|---:|---:|---:|
+| Fast | 230 | 32,560 | 77,440 | 2.38× |
+| Standard | 680 | 92,320 | 265,600 | 2.88× |
+| Fine | 680 | 92,320 | 374,080 | 4.05× |
+
+The counts describe rock geometry alone. The trade-off includes larger OBJ files, more collision triangles and a larger ray-tracing acceleration structure. The automated terrain tests check closed surfaces after UV welding, consistent normals, nondegenerate UVs, per-level triangle counts, retained vertices and exact reproduction after a rolling-window round trip.
 
 ## Surface appearance and checks against real images
 
@@ -101,8 +175,8 @@ The two reference views are the 27 August 2023 crater and retraced path frames f
 Run from the checkout root to download and verify both source JPEGs in memory. The optional cache allows later offline reproduction.
 
 ```sh
-python -m tools.compare_pragyan --cache "$HOME/.cache/lunar-gazebo/pragyan"
-python -m pytest -q tests/test_terrain.py tests/test_materials.py
+uv run --locked python -m tools.compare_pragyan --cache "$HOME/.cache/lunar-gazebo/pragyan"
+uv run --locked python -m pytest -q tests/test_terrain.py tests/test_materials.py
 ```
 
 The script pins the bytes of the [ISRO crater release](https://pbs.twimg.com/media/F4nOFc8bwAIhUFz?format=jpg&name=large) and a [SAPO-hosted copy of the path release](https://mb.web.sapo.io/8038080f9d57fccbb0899cb096077c6f5e66162f.jpg). Published photos remain with their respective rights holders. Area averaging gives a 512-row analysis grid at the original aspect ratio. The same foreground crop covers columns 35–196 and rows 325–435, zero-based, avoiding the sky, captions and wheel ruts. CV is the population standard deviation of display intensity divided by its mean. The second statistic is mean absolute horizontal first difference divided by the same mean.

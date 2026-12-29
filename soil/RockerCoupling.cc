@@ -14,7 +14,7 @@ namespace lunar
 {
 namespace sim = gz::sim;
 
-// DART lacks the URDF mimic constraint used on PROMISE. Couple both joints
+// Use a differential with finite compliance. Couple both joints
 // passively by storing elastic energy in the *sum* of their rotations.
 // Both generalized forces have the same sign as -dV/dq for V = k(qL+qR)^2/2.
 class RockerCoupling final : public sim::System, public sim::ISystemConfigure,

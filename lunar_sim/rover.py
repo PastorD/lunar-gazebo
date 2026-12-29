@@ -1,0 +1,351 @@
+"""Generate a self-contained six-wheel rover, sensor frames and Gazebo controllers."""
+
+import xml.etree.ElementTree as ET
+from copy import deepcopy
+from math import atan2, hypot, pi, radians
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+CAMERAS = ("stereo_left", "stereo_right", "dashcam_left", "dashcam_right")
+Z = (0, 0, 0)
+ROLL = (pi / 2, 0, 0)
+PITCH = (0, pi / 2, 0)
+LIDAR_ORIGIN = (0.095, 0, 0)
+LIDAR_RPY = (0, pi / 8, 0)
+# The lidar sees through a rectangular opening in the front plane of the head.
+FRONT_X, HALF_WIDTH, SILL_Z, LINTEL_Z = 0.165, 0.10, -0.13, 0.06
+COLORS = {
+    "ivory": "0.87 0.84 0.76 1",
+    "foil": "0.82 0.47 0.12 1",
+    "frame": "0.42 0.47 0.51 1",
+    "graphite": "0.12 0.14 0.16 1",
+    "glass": "0.015 0.044 0.065 1",
+    "marker": "0.95 0.25 0.04 1",
+}
+
+
+def transform(xyz, rpy):
+    t = np.eye(4)
+    t[:3, :3] = Rotation.from_euler("xyz", rpy).as_matrix()
+    t[:3, 3] = xyz
+    return t
+
+
+def vec(seq):
+    return " ".join(map(str, seq))
+
+
+def tag(parent, kind, value):
+    ET.SubElement(parent, kind).text = str(value)
+
+
+def solid(link, color, xyz, dimensions, rpy=Z, collision=False):
+    """Both visual and collision geometry are primitive shapes in link coordinates."""
+    for name in ("visual", "collision") if collision else ("visual",):
+        part = ET.SubElement(link, name)
+        ET.SubElement(part, "origin", xyz=vec(xyz), rpy=vec(rpy))
+        geom = ET.SubElement(part, "geometry")
+        if len(dimensions) == 3:
+            ET.SubElement(geom, "box", size=vec(dimensions))
+        else:
+            ET.SubElement(geom, "cylinder", radius=str(dimensions[0]), length=str(dimensions[1]))
+        if name == "visual":
+            ET.SubElement(part, "material", name=color)
+
+
+def strut(link, a, b):
+    dx, dz = b[0] - a[0], b[2] - a[2]
+    mid = tuple((x + y) / 2 for x, y in zip(a, b))
+    solid(link, "frame", mid, (hypot(dx, dz), 0.076, 0.105), (0, atan2(-dz, dx), 0))
+
+
+class Rover:
+    def __init__(self):
+        self.description = ET.Element("robot", name="rover")
+        for name, rgba in COLORS.items():
+            ET.SubElement(
+                ET.SubElement(self.description, "material", name=name), "color", rgba=rgba
+            )
+        self.frames = {"base_link": np.eye(4)}
+        self.sensors = {}
+        self.wheels = {}
+        self.profile = {
+            "frame": "os1_lidar_frame",
+            "channels": 128,
+            "columns": 1024,
+            "rate_hz": 10,
+            "vertical_min_deg": -22,
+            "vertical_max_deg": 22,
+            "min_range_m": 0.5,
+            "max_range_m": 170,
+            "mount_pitch_down_deg": 22.5,
+        }
+        body = self.link("base_link", 610, (1.65, 1.10, 0.45))
+        solid(body, "ivory", Z, (1.65, 1.10, 0.45), collision=True)
+        solid(body, "foil", (0, 0, 0.24), (1.72, 1.16, 0.042))
+        for sign, side in ((1, "left"), (-1, "right")):
+            solid(body, "graphite", (0, sign * 0.555, 0.04), (1.40, 0.015, 0.17))
+            for x in (-0.62, -0.54, -0.46, 0.46, 0.54, 0.62):
+                solid(body, "foil", (x, sign * 0.57, 0.04), (0.032, 0.025, 0.135))
+            solid(body, "marker", (0.823, sign * 0.43, 0.02), (0.02, 0.065, 0.30))
+            self.suspension(sign, side)
+        self.instrumentation()
+
+    def link(self, name, mass, dims, com=Z):
+        """Use a box mass proxy or a solid cylinder about the wheel's +Y axle."""
+        link = ET.SubElement(self.description, "link", name=name)
+        inertial = ET.SubElement(link, "inertial")
+        ET.SubElement(inertial, "mass", value=str(mass))
+        ET.SubElement(inertial, "origin", xyz=vec(com))
+        if len(dims) == 3:
+            x, y, z = dims
+            xx, yy, zz = (mass * (a * a + b * b) / 12 for a, b in ((y, z), (x, z), (x, y)))
+        else:
+            radius, width = dims
+            yy = mass * radius**2 / 2
+            xx = zz = mass * (3 * radius**2 + width**2) / 12
+        ET.SubElement(
+            inertial, "inertia", ixx=str(xx), iyy=str(yy), izz=str(zz), ixy="0", ixz="0", iyz="0"
+        )
+        return link
+
+    def joint(self, parent, child, xyz, axis=(0, 1, 0), limit=0.78, damping=1.5):
+        kind = "continuous" if limit is None else "revolute"
+        joint = ET.SubElement(
+            self.description, "joint", name=child.removesuffix("_link") + "_joint", type=kind
+        )
+        ET.SubElement(joint, "parent", link=parent)
+        ET.SubElement(joint, "child", link=child)
+        ET.SubElement(joint, "origin", xyz=vec(xyz))
+        ET.SubElement(joint, "axis", xyz=vec(axis))
+        ET.SubElement(joint, "dynamics", damping=str(damping))
+        bounds = {} if limit is None else {"lower": str(-limit), "upper": str(limit)}
+        ET.SubElement(joint, "limit", effort="1500", velocity="8", **bounds)
+        self.frames[child] = self.frames[parent] @ transform(xyz, Z)
+
+    def suspension(self, sign, side):
+        rocker, bogie = "rocker_" + side, "bogie_" + side
+        arm = self.link(rocker, 25, (1.58, 0.08, 0.32), (0.18, 0, -0.12))
+        self.joint("base_link", rocker, (0, sign * 0.62, 0), damping=12)
+        solid(arm, "graphite", Z, (0.14, 0.16), ROLL)
+        strut(arm, Z, (1.05, 0, -0.44))
+        strut(arm, Z, (-0.525, 0, -0.26))
+        beam = self.link(bogie, 15, (1.05, 0.08, 0.30), (0, 0, -0.12))
+        self.joint(rocker, bogie, (-0.525, 0, -0.26), damping=8)
+        solid(beam, "foil", Z, (0.094, 0.12), ROLL)
+        strut(beam, Z, (0.525, 0, -0.38))
+        strut(beam, Z, (-0.525, 0, -0.18))
+        for row, x, z in (
+            ("front", 1.05, -0.44),
+            ("middle", 0.525, -0.38),
+            ("rear", -0.525, -0.18),
+        ):
+            base = row + "_" + side
+            parent = rocker if row == "front" else bogie
+            if row != "middle":
+                knuckle = self.link(
+                    base + "_steer", 8, (0.09, 0.28, 0.20), (0, -sign * 0.135, -0.11)
+                )
+                self.joint(
+                    parent, base + "_steer", (x, sign * 0.27, z), axis=(0, 0, 1), limit=pi / 2
+                )
+                solid(
+                    arm if row == "front" else beam,
+                    "frame",
+                    (x, sign * 0.135, z),
+                    (0.078, 0.27),
+                    ROLL,
+                )
+                solid(knuckle, "graphite", (0, 0, -0.10), (0.085, 0.20))
+                parent = base + "_steer"
+                offset = (0, 0, -0.20)
+            else:
+                solid(beam, "frame", (x, sign * 0.135, z), (0.078, 0.27), ROLL)
+                offset = (x, sign * 0.27, z)
+            name = base + "_wheel"
+            wheel = self.link(name, 18, (0.26, 0.32))
+            self.joint(parent, name, offset, limit=None, damping=0.1)
+            solid(wheel, "graphite", Z, (0.26, 0.32), ROLL, True)
+            solid(wheel, "frame", (0, sign * 0.166, 0), (0.192, 0.02), ROLL)
+            solid(wheel, "foil", (0, sign * 0.18, 0), (0.096, 0.02), ROLL)
+            for k in range(6):
+                solid(
+                    wheel, "ivory", (0, sign * 0.179, 0), (0.35, 0.008, 0.012), (0, k * pi / 6, 0)
+                )
+            self.wheels[name] = wheel.find("collision/geometry/cylinder").attrib
+            params = ET.SubElement(self.description, "gazebo", reference=name)
+            for key in ("mu1", "mu2"):
+                tag(params, key, 1.0)
+
+    def instrumentation(self):
+        mast = self.link("mast_yaw_link", 20, (0.10, 0.10, 0.9), (0, 0, 0.45))
+        self.joint("base_link", "mast_yaw_link", (0.56, 0, 0.275), axis=(0, 0, 1), limit=pi)
+        solid(mast, "graphite", (0, 0, 0.045), (0.145, 0.115))
+        solid(mast, "ivory", (0, 0, 0.465), (0.066, 0.84))
+        solid(mast, "foil", (0, 0, 0.65), (0.072, 0.18))
+        head = self.link("head_pitch_link", 15, (0.56, 0.30, 0.34))
+        self.joint("mast_yaw_link", "head_pitch_link", (0, 0, 0.925), limit=0.65)
+        solid(head, "ivory", (-0.06, 0, 0), (0.18, 0.56, 0.34))
+        solid(head, "graphite", LIDAR_ORIGIN, (0.045, 0.074), LIDAR_RPY)
+        for sign in (-1, 1):
+            solid(
+                head,
+                "ivory",
+                (0.0975, sign * (0.28 + HALF_WIDTH) / 2, 0),
+                (0.135, 0.28 - HALF_WIDTH, 0.34),
+            )
+        for z0, z1 in ((-0.17, SILL_Z), (LINTEL_Z, 0.17)):
+            solid(head, "ivory", (0.0975, 0, (z0 + z1) / 2), (0.135, 0.20, z1 - z0))
+        for name in CAMERAS:
+            stereo = name.startswith("stereo")
+            y = (0.20 if stereo else 0.145) * (1 if name.endswith("left") else -1)
+            z = 0.10 if stereo else -0.065
+            solid(head, "graphite", (0.175, y, z), (0.041, 0.032), PITCH)
+            solid(head, "glass", (0.193, y, z), (0.030, 0.005), PITCH)
+            sensor = self.sensor(name, "camera", (0.2, y, z), Z, name + "_optical_frame")
+            camera = ET.SubElement(sensor, "camera")
+            tag(camera, "horizontal_fov", radians(70))
+            tag(camera, "camera_info_topic", "/rover/" + name + "/camera_info")
+            image = ET.SubElement(camera, "image")
+            tag(image, "width", 1280)
+            tag(image, "height", 720)
+            tag(image, "format", "R8G8B8")
+            clip = ET.SubElement(camera, "clip")
+            tag(clip, "near", 0.05)
+            tag(clip, "far", 160000)
+        p = self.profile
+        sensor = self.sensor("os1_rev8", "gpu_lidar", LIDAR_ORIGIN, LIDAR_RPY, p["frame"])
+        lidar = ET.SubElement(sensor, "lidar")
+        scan = ET.SubElement(lidar, "scan")
+        for key, n, lo, hi in (
+            ("horizontal", p["columns"], 0, 2 * pi * (1 - 1 / p["columns"])),
+            (
+                "vertical",
+                p["channels"],
+                radians(p["vertical_min_deg"]),
+                radians(p["vertical_max_deg"]),
+            ),
+        ):
+            axis = ET.SubElement(scan, key)
+            for field, value in {
+                "samples": n,
+                "resolution": 1,
+                "min_angle": lo,
+                "max_angle": hi,
+            }.items():
+                tag(axis, field, value)
+        bounds = ET.SubElement(lidar, "range")
+        tag(bounds, "min", p["min_range_m"])
+        tag(bounds, "max", p["max_range_m"])
+        tag(bounds, "resolution", 0.001)
+
+    def sensor(self, name, kind, xyz, rpy, frame):
+        sensor = ET.Element("sensor", name=name, type=kind)
+        tag(sensor, "pose", vec(xyz + rpy))
+        tag(sensor, "topic", "/rover/" + ("os1" if name == "os1_rev8" else name))
+        tag(sensor, "always_on", "true")
+        tag(sensor, "update_rate", self.profile["rate_hz"])
+        tag(sensor, "visualize", "false")
+        tag(sensor, "frame_id", frame)
+        # ROS optical frames point +Z forward and +Y down. Gazebo camera poses
+        # and the geometric lidar use forward-left-up sensor coordinates.
+        frame_rpy = (-pi / 2, 0, -pi / 2) if kind == "camera" else rpy
+        ET.SubElement(self.description, "link", name=frame)
+        fixed = ET.SubElement(self.description, "joint", name=frame + "_joint", type="fixed")
+        ET.SubElement(fixed, "parent", link="head_pitch_link")
+        ET.SubElement(fixed, "child", link=frame)
+        ET.SubElement(fixed, "origin", xyz=vec(xyz), rpy=vec(frame_rpy))
+        self.frames[frame] = self.frames["head_pitch_link"] @ transform(xyz, frame_rpy)
+        self.sensors[name] = sensor
+        return sensor
+
+    def aperture(self):
+        """Ray/plane intersection in head coordinates. Reject beams behind the window."""
+        p = self.profile
+        az = 2 * pi * np.arange(p["columns"]) / p["columns"]
+        el = np.radians(np.linspace(p["vertical_min_deg"], p["vertical_max_deg"], p["channels"]))[
+            :, None
+        ]
+        local = np.stack(
+            np.broadcast_arrays(np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)),
+            axis=-1,
+        )
+        pose = self.sensor_in_head("os1_rev8")
+        x, y, z = np.moveaxis(local @ pose[:3, :3].T, -1, 0)
+        origin = pose[:3, 3]
+        gap = FRONT_X - origin[0]
+        return (
+            (x > 0)
+            & (np.abs(origin[1] * x + gap * y) < HALF_WIDTH * x)
+            & (origin[2] * x + gap * z > SILL_Z * x)
+            & (origin[2] * x + gap * z < LINTEL_Z * x)
+        )
+
+    def sensor_in_head(self, name):
+        pose = np.fromstring(self.sensors[name].findtext("pose"), sep=" ")
+        return transform(pose[:3], pose[3:])
+
+    def write(self, out, soil, speed, cameras, width, sensors=True):
+        """Write a standalone URDF and attach Gazebo sensors to the moving mast."""
+        root = deepcopy(self.description)
+        if sensors:
+            for name, source in self.sensors.items():
+                sensor = deepcopy(source)
+                if name in CAMERAS:
+                    if name not in cameras:
+                        continue
+                    image = sensor.find("camera/image")
+                    image.find("width").text = str(width)
+                    image.find("height").text = str(round(width * 9 / 16))
+                ET.SubElement(root, "gazebo", reference="head_pitch_link").append(sensor)
+        plugins = ET.SubElement(root, "gazebo")
+        rocker = ET.SubElement(
+            plugins, "plugin", filename="libLunarSoil.so", name="lunar::RockerCoupling"
+        )
+        ET.SubElement(rocker, "telemetry").text = str(out / "rocker.csv")
+        if soil != "rigid":
+            sys = ET.SubElement(
+                plugins, "plugin", filename="libLunarSoil.so", name="lunar::SoilSystem"
+            )
+            for key, value in {
+                "mode": soil,
+                "heightmap": out / "soil.bin",
+                "telemetry": out / "forces.csv",
+                "tracks": out / "tracks.csv",
+                "cell": 0.02,
+            }.items():
+                ET.SubElement(sys, key).text = str(value)
+            for name, cylinder in self.wheels.items():
+                ET.SubElement(
+                    sys, "wheel", radius=cylinder["radius"], width=cylinder["length"]
+                ).text = name
+        for j in root.findall("joint"):
+            name = j.get("name")
+            link = j.find("child").get("link")
+            velocity = link in self.wheels
+            if not velocity and not (
+                "steer" in link or link in ("mast_yaw_link", "head_pitch_link")
+            ):
+                continue
+            kind, cls = (
+                ("joint-controller", "JointController")
+                if velocity
+                else ("joint-position-controller", "JointPositionController")
+            )
+            sys = ET.SubElement(
+                plugins, "plugin", filename=f"gz-sim-{kind}-system", name=f"gz::sim::systems::{cls}"
+            )
+            ET.SubElement(sys, "joint_name").text = name
+            if velocity:
+                ET.SubElement(sys, "initial_velocity").text = str(
+                    speed / float(self.wheels[link]["radius"])
+                )
+                ET.SubElement(sys, "topic").text = "/rover/wheel_speed"
+            else:
+                ET.SubElement(sys, "use_velocity_commands").text = "true"
+                ET.SubElement(sys, "topic").text = "/rover/" + name + "/position"
+        path = out / "rover.urdf"
+        ET.indent(root)
+        ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+        return path

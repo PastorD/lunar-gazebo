@@ -12,7 +12,7 @@ from lunar_sim.world import Config, Scene
 
 def compare(out):
     config = json.loads((out / "scene.json").read_text())["config"]
-    for key in ("out", "cache", "promise"):
+    for key in ("out", "cache"):
         config[key] = Path(config[key])
     record = np.load(out / "os1_gazebo.npz")
     scene = Scene(Config(**config))

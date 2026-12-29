@@ -4,34 +4,66 @@ Use `hapke` for polar illumination experiments, `shkuratov` for a faster approxi
 
 ## Choosing a model
 
-| Model | Time for 65,536 samples | I/F at 30° incidence | I/F at 89° incidence | Features and limits |
-|---|---:|---:|---:|---|
-| `lambert` | 1.0 ms | 0.10392 | 0.00209 | Diffuse cosine law. No opposition surge or viewing dependence. |
-| `lommel_seeliger` | 1.1 ms | 0.11138 | 0.00412 | Adds emission-angle dependence. Omits phase function and multiple scattering. |
-| `lroc4` | 1.3 ms | 0.05075 | 0.00847* | Four-coefficient LROC NAC regression. Fast, but retains a nonzero limit at the terminator. |
-| `lroc7` | 1.9 ms | 0.08760 | 0.00120* | Seven-coefficient NAC fit with a Lommel–Seeliger disk. Vanishes with grazing illumination for a fixed positive emission cosine. |
-| `shkuratov` | 6.4 ms | 0.09166 | 0.00120 | Double-exponential phase and semi-empirical Akimov disk. The visible preset approximates the Hapke phase curve. |
-| `hapke` | 11.0 ms | 0.09209 | 0.00131 | Resolves opposition, two-lobe scattering, isotropic multiple scattering and unresolved roughness. Needs local material calibration. |
+| Model | I/F at 30° incidence | I/F at 89° incidence | Features and limits |
+|---|---:|---:|---|
+| `lambert` | 0.10392 | 0.00209 | Diffuse cosine law. No opposition surge or viewing dependence. |
+| `lommel_seeliger` | 0.11138 | 0.00412 | Adds emission-angle dependence. Omits phase function and multiple scattering. |
+| `lroc4` | 0.05075 | 0.00847* | Four-coefficient LROC NAC regression. Fast, but retains a nonzero limit at the terminator. |
+| `lroc7` | 0.08760 | 0.00120* | Seven-coefficient NAC fit with a Lommel–Seeliger disk. Vanishes with grazing illumination for a fixed positive emission cosine. |
+| `shkuratov` | 0.09166 | 0.00120 | Double-exponential phase and semi-empirical Akimov disk. The visible preset approximates the Hapke phase curve. |
+| `hapke` | 0.09209 | 0.00131 | Resolves opposition, two-lobe scattering, isotropic multiple scattering and unresolved roughness. Needs local material calibration. |
 
 Both columns use a nadir camera, so phase equals incidence. Values marked * extrapolate beyond the USGS recommended 15–65° phase interval. Neither LROC regression enforces BRDF reciprocity. Switching models can change the overall brightness because the coefficients originate from different data and bands. Keep exposure fixed and compare linear outputs when evaluating that change.
 
-The timings are a CPU microbenchmark on a Xeon Platinum 8573C, Python 3.12 and NumPy 2.3.5. They measure `radiance_factor` alone, excluding geometry, ray casting, shadow queries, Gazebo and image encoding. Reproduce from the repository root with this command.
+## CPU and OpenGL compute
+
+Choose the photometry backend independently of the surface model. This changes shading for `snapshot` and the additional live photometric cameras. Native OGRE images, Embree intersections, texture filtering, shadow queries, lidar geometry and soil physics stay on their original paths.
+
+| Option | Execution | Use |
+|---|---|---|
+| `--backend cpu` | Vectorized NumPy, float64 arithmetic | Reference, CPU-only installations, or small batches |
+| `--backend gpu` | GLSL compute under EGL with desktop OpenGL 4.3 | GPU runs. Fails when EGL is unavailable or selects a recognized software renderer. |
+| `--backend gl` | Same compute shader, permits software drivers such as Mesa llvmpipe | Automated testing and cross-checks on headless machines |
+
+First confirm the selected adapter in the log and `renderer.txt`. A Mesa driver can use either a physical GPU or software. On a headless host expose the appropriate devices and vendor EGL libraries to the process. Clear `LIBGL_ALWAYS_SOFTWARE` when measuring hardware. The benchmark records the renderer, vendor, driver and software classification. Check the renderer name as well as the classification when using virtual graphics devices.
 
 ```bash
-python - <<'PY'
-import timeit
-import numpy as np
-from lunar_sim.photometry import MODELS, radiance_factor
-
-rng = np.random.default_rng(3)
-a, b = rng.uniform(0, 1, (2, 256, 256))
-psi = rng.uniform(0, np.pi, a.shape)
-g = np.arccos(a*b + np.sqrt((1-a*a)*(1-b*b))*np.cos(psi))
-for model in MODELS:
-    times = timeit.repeat(lambda: radiance_factor(a, b, g, model), repeat=9, number=5)
-    print(model, np.median(times) * 1000 / 5, "ms")
-PY
+uv run --locked lunar snapshot --site mouton --quality fast --cameras left \
+  --width 320 --disc-samples 3 --compare --backend gpu --out output/gpu
+uv run --locked python -m tools.benchmark_photo --samples 65536 --repeat 9 \
+  --output output/benchmark.json
 ```
+
+[The compute shader](../lunar_sim/gpu.py) launches groups of 128 invocations. Each input record is 48 bytes and contains the surface normal, albedo multiplier, view direction, visible fraction and light direction. Each output is a four-byte linear I/F sample. The renderer reuses two storage buffers on its rendering thread. The shader normalizes the directions, excludes unlit or invisible hits, evaluates the selected law and multiplies by albedo and visibility. It supports the same Hapke and Shkuratov parameter objects as the reference. For camera rendering, only shadow-tested hits enter the batch for each solar direction. Light integration and display encoding happen on the host.
+
+The shader uses float32. For unit light and view directions **s** and **v**, it computes the half-angle sine and cosine from half the lengths of **s − v** and **s + v**. This retains angle information near opposition and near a phase of 180°. The Akimov disk uses the angular distance to the nearer limb to limit cancellation when emission approaches 90°. When both incidence and emission are essentially grazing, the Akimov exponent can amplify small errors in the scattering-plane geometry. Use the CPU reference for precision studies of that limit.
+
+### Measured shading cost
+
+**This run used Mesa llvmpipe on a Xeon Platinum 8573C. Both columns ran on the CPU.** The measurements establish shader correctness and transfer overhead on this host. A hardware speed comparison requires running the strict benchmark above on the target GPU.
+
+Each row covers the same 65,536 lit and visible samples at a solar elevation of 5.5°, with varying slopes, view directions and albedos. Times are median wall times over nine alternating CPU and OpenGL trials after warm-up. CPU and GL totals both start with the same NumPy arrays and end with the result in host memory. The GL total includes float32 packing, upload, compute dispatch and blocking readback. The stages are separate synchronized trials, so their medians need not sum to the GL total. [Raw measurements](results/photo-benchmark.json) include RMS errors, versions and the seed.
+
+| Model | NumPy ms | Software GL ms | Pack ms | Upload ms | Dispatch ms | Readback ms | Max absolute I/F difference |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `lambert` | 9.976 | 3.897 | 2.262 | 0.299 | 0.439 | 0.030 | 1.35e-08 |
+| `lommel_seeliger` | 8.214 | 3.053 | 2.245 | 0.300 | 0.421 | 0.028 | 3.63e-07 |
+| `lroc4` | 8.352 | 3.337 | 2.042 | 0.299 | 0.548 | 0.032 | 1.77e-07 |
+| `lroc7` | 8.893 | 3.045 | 2.082 | 0.264 | 0.561 | 0.034 | 7.48e-07 |
+| `shkuratov` | 15.598 | 3.831 | 2.124 | 0.308 | 0.618 | 0.031 | 3.96e-06 |
+| `hapke` | 16.625 | 2.834 | 1.323 | 0.222 | 0.728 | 0.025 | 1.29e-07 |
+
+Larger batches amortize dispatch overhead. High-resolution rendering can still be dominated by terrain intersections, shading inputs and shadow rays. This benchmark excludes those costs, image encoding, EGL startup and shader compilation. The shader has the same transfer volume for a simple diffuse law as for Hapke. Measure both the compute stage and the complete rendering workload when choosing a device.
+
+To reproduce the software test on a Linux host with Mesa EGL and the software driver installed, run the following commands.
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 uv run --locked pytest -q tests/test_gpu.py
+LIBGL_ALWAYS_SOFTWARE=1 uv run --locked python -m tools.benchmark_photo \
+  --allow-software --samples 65536 --repeat 9 --output output/software.json
+```
+
+The [tests](../tests/test_gpu.py) cover all six laws, incidence and emission as low as 0.0001° above the horizon, opposition, zero illumination, custom parameters, broadcast arrays and partial work groups. A paired Mons Mouton camera test at 320 × 180 pixels with the fast mesh and three solar directions produced a maximum absolute difference of 1.96 × 10⁻⁶ I/F or less across the six images. Agreement between implementations checks numerical consistency. It cannot establish the accuracy of the physical coefficients.
 
 ## Site, time and season
 
@@ -78,7 +110,7 @@ Use `parameters=HapkeParameters(...)` or `parameters=ShkuratovParameters(...)` o
 
 ## Rendering the selected model
 
-In `lunar run`, native Gazebo cameras produce RGB views of the complete scene using the generated PBR maps. Their directional light intensity is scaled by the solar disk fraction above the **initial** DEM horizon. It stays fixed as the rover moves. Nearby objects cast shadows. Regional rings do not cast OGRE shadows. Use this path for scene interaction and a low-cost preview.
+In `uv run lunar run`, native Gazebo cameras produce RGB views of the complete scene using the generated PBR maps. Their directional light intensity is scaled by the solar disk fraction above the **initial** DEM horizon. It stays fixed as the rover moves. Nearby objects cast shadows. Regional rings do not cast OGRE shadows. Use this path for scene interaction and a low-cost preview.
 
 The additional Embree renderer casts pinhole rays against terrain and rock meshes and evaluates the selected I/F model on each first hit. It interpolates normals and UVs, filters the albedo and tangent-space normals, and casts independent visibility rays against the terrain, including the distant ridges. Each visible solar sample contributes its own incidence and phase angles. With `--disc-samples 1` the Sun is a point at its centre. Higher counts sample a disk of angular radius 0.2666° with a deterministic golden-angle pattern. This matters when only the upper limb is above a ridge. Disk brightness is uniform. Set `--aa 2` or `--aa 3` for 4 or 9 primary rays per pixel. The linear I/F values are averaged before display mapping. The range map always uses the centre ray.
 

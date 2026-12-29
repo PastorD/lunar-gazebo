@@ -26,13 +26,9 @@ if(BUILD_TESTING AND LUNAR_BUILD_GZ)
   add_test(NAME lunar_gazebo_drop COMMAND ${Python3_EXECUTABLE}
            ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_drop.py $<TARGET_FILE:LunarSoil>)
   set_tests_properties(lunar_gazebo_drop PROPERTIES TIMEOUT 60)
+  add_test(NAME lunar_gazebo_rover COMMAND ${Python3_EXECUTABLE}
+           ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_rover.py $<TARGET_FILE:LunarSoil>)
+  set_tests_properties(lunar_gazebo_rover PROPERTIES TIMEOUT 100)
 endif()
 add_executable(soil_benchmark EXCLUDE_FROM_ALL benchmark.cc)
 target_link_libraries(soil_benchmark PRIVATE lunar_contact)
-set(LUNAR_PROMISE_ROOT "" CACHE PATH "Optional external PROMISE checkout for mobility tests")
-if(BUILD_TESTING AND LUNAR_BUILD_GZ AND LUNAR_PROMISE_ROOT)
-  add_test(NAME lunar_gazebo_promise COMMAND ${Python3_EXECUTABLE}
-           ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_promise.py $<TARGET_FILE:LunarSoil>
-           "${LUNAR_PROMISE_ROOT}")
-  set_tests_properties(lunar_gazebo_promise PROPERTIES TIMEOUT 100)
-endif()

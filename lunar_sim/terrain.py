@@ -312,15 +312,22 @@ class Mesh:
     faces: np.ndarray
     uv: np.ndarray
     edge_normals: tuple | None = None
+    normal_groups: np.ndarray | None = None
 
     @cached_property
     def normals(self):
         a, b, c = self.vertices[self.faces].transpose(1, 0, 2)
         areas = np.cross(b - a, c - a)
         n = len(self.vertices)
+        # Vertices split for UV wrapping still share a geometric normal.
+        ix = self.faces.ravel()
+        if self.normal_groups is not None:
+            ix = self.normal_groups[ix]
         normals = np.column_stack(
-            [np.bincount(self.faces.ravel(), weights=np.repeat(q, 3), minlength=n) for q in areas.T]
+            [np.bincount(ix, weights=np.repeat(q, 3), minlength=n) for q in areas.T]
         )
+        if self.normal_groups is not None:
+            normals = normals[self.normal_groups]
         if self.edge_normals is not None:
             indices, slopes = self.edge_normals
             normals[indices] = slopes
@@ -343,7 +350,7 @@ class Mesh:
         return path
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=5)
 def _sphere(depth):
     """Icosphere with shared edge midpoints and outward oriented faces."""
     if depth == 0:
@@ -406,20 +413,69 @@ def _sphere(depth):
     return verts / np.linalg.norm(verts, axis=1, keepdims=True), np.array(faces, dtype=np.int32)
 
 
-def _boulder(rock):
-    """An irregular, partially buried, dust-coated clast with cylindrical UVs."""
+def _rock_depth(diameter, step):
+    """Icosphere depth tied to the terrain pitch and clast size in metres."""
+    if step <= 0.025:
+        return 4 if diameter >= 0.22 else 3
+    if step <= 0.0625:
+        return 4 if diameter >= 0.60 else 3 if diameter >= 0.22 else 2
+    return 3 if step <= 0.125 and diameter >= 0.60 else 2
+
+
+@lru_cache(maxsize=3)
+def _rock_uv(depth):
+    """Cache wrapped cylindrical coordinates, duplicating only UV seam vertices."""
+    v, f = _sphere(depth)
+    uv = np.column_stack(
+        [np.arctan2(v[:, 1], v[:, 0]) / (2 * np.pi) + 0.5, np.arcsin(v[:, 2]) / np.pi + 0.5]
+    )
+    # At a pole, longitude is undefined. Each incident triangle interpolates
+    # from the mean longitude of its two non-pole corners, after unwrapping.
+    pole = np.abs(v[f, 2]) > 1 - 1e-12
+    lon = np.where(pole, np.nan, uv[f, 0])
+    wrap = np.nanmax(lon, axis=1) - np.nanmin(lon, axis=1) > 0.5
+    split = wrap[:, None] & (lon < 0.5)
+    extra, remapped = np.unique(f[split], return_inverse=True)
+    faces = f.copy()
+    faces[split] = len(v) + remapped.ravel()
+    ids = np.concatenate((np.arange(len(v)), extra, f[pole]))
+    uv = uv[ids]
+    uv[len(v) : len(v) + len(extra), 0] += 1
+    # All pole vertices get face-specific UVs. Discard unreferenced originals.
+    polar_faces = np.nonzero(pole)[0]
+    start = len(v) + len(extra)
+    uv[start:, 0] = np.nansum((lon + split)[polar_faces], axis=1) / 2
+    faces[pole] = start + np.arange(len(polar_faces))
+    keep = np.ones(len(ids), dtype=bool)
+    keep[f[pole]] = False
+    remap = np.cumsum(keep, dtype=np.int32) - 1
+    ids = ids[keep]
+    _, first, groups = np.unique(ids, return_index=True, return_inverse=True)
+    return ids, remap[faces], uv[keep] * (2.0, 1.0), first[groups.ravel()]
+
+
+def _boulder(rock, step=0.0625):
+    """A fractured clast with nested geometry across LOD transitions."""
     rng = _generator(rock.seed)
-    v, f = _sphere(2 if rock.diameter >= 0.22 else 1)
-    # Superellipsoidal form with intersecting fracture planes. Fresh ejected
-    # fragments retain sharper edges than the background population.
+    depth = _rock_depth(rock.diameter, step)
+    # Normalize against the highest detail representation. The same seeds,
+    # planes, chip field and vertex locations survive a resolution change.
+    v, _ = _sphere(_rock_depth(rock.diameter, 0.025))
     power = rng.uniform(2.4, 5.0) + (1.7 if rock.source is not None else 0.0)
     radial = np.sum(np.abs(v) ** power, axis=1) ** (-1 / power)
-    cuts = rng.normal(size=(6, 3))
+    cuts = rng.normal(size=(8, 3))
     cuts /= np.linalg.norm(cuts, axis=1, keepdims=True)
     radial = np.minimum(
-        radial, np.min(rng.uniform(0.66, 1.0, size=6) / np.maximum(v @ cuts.T, 0.001), axis=1)
+        radial, np.min(rng.uniform(0.66, 1.0, size=8) / np.maximum(v @ cuts.T, 0.001), axis=1)
     )
-    u = v * (radial * rng.uniform(0.93, 1.07, len(v)))[:, None]
+    # A continuous radial field avoids the spiky facets caused by independent
+    # per-vertex jitter. Narrow irregular bands chip the large cleavage faces.
+    axes = rng.normal(size=(6, 3))
+    axes *= np.array([4, 6, 9, 13, 18, 24])[:, None] / np.linalg.norm(axes, axis=1, keepdims=True)
+    wave = np.sin(v @ axes.T + rng.uniform(0, 2 * math.pi, 6))
+    relief = wave[:, :3] @ [0.043, 0.028, 0.016]
+    chips = np.maximum(0.0, 1 - 2.5 * np.abs(wave[:, 3:])) @ [0.034, 0.023, 0.013]
+    u = v * (radial * (1 + relief - chips))[:, None]
     u[:, 1] *= rng.uniform(0.63, 0.97)
     phi = rng.uniform(0, 2 * math.pi)
     cs, sn = math.cos(phi), math.sin(phi)
@@ -428,19 +484,8 @@ def _boulder(rock):
     exposed = rock.diameter * np.clip(rng.normal(0.46, 0.18), 0.19, 0.89)
     u[:, 2] *= (exposed + 0.22 * rock.diameter) / np.ptp(u[:, 2])
     u[:, 2] += exposed - u[:, 2].max()
-    # Split the cylindrical seam for interpolation. Normal vectors will be
-    # recalculated on the shared vertices of the rest of each rock.
-    uv = np.column_stack(
-        [np.arctan2(v[:, 1], v[:, 0]) / (2 * np.pi) + 0.5, np.arcsin(v[:, 2]) / np.pi + 0.5]
-    )
-    seam = np.ptp(uv[f, 0], axis=1) > 0.5
-    split = seam[:, None] & (uv[f, 0] < 0.5)
-    extra, remapped = np.unique(f[split], return_inverse=True)
-    faces = f.copy()
-    faces[split] = len(v) + remapped.ravel()
-    verts = np.concatenate((u, u[extra])) + (rock.x, rock.y, rock.z)
-    uv = np.concatenate((uv, uv[extra] + [1, 0])) * (2.0, 1.0) + rng.uniform(size=2)
-    return verts, faces, uv
+    indices, faces, uv, groups = _rock_uv(depth)
+    return u[indices] + (rock.x, rock.y, rock.z), faces, uv + rng.uniform(size=2), groups
 
 
 @dataclass(frozen=True)
@@ -570,18 +615,24 @@ class Tile:
 
     @cached_property
     def _rock_mesh(self):
-        vertices, faces, uv = [], [], []
+        vertices, faces, uv, groups = [], [], [], []
         offset = 0
         cutoff = max(0.07, self.level.step * 0.8)
         for x, y, d, k, source in self.terrain._rock_candidates(*self.bounds, cutoff):
-            v, f, u = _boulder(Rock(x, y, self._ground(x, y), d, k, source))
+            v, f, u, g = _boulder(Rock(x, y, self._ground(x, y), d, k, source), self.level.step)
+            groups.append(g + offset)
             vertices.append(v)
             faces.append(f + offset)
             uv.append(u)
             offset += len(v)
         if not vertices:
             return Mesh(np.empty((0, 3)), np.empty((0, 3), dtype=np.int32), np.empty((0, 2)))
-        return Mesh(np.vstack(vertices), np.vstack(faces), np.vstack(uv))
+        return Mesh(
+            np.vstack(vertices),
+            np.vstack(faces),
+            np.vstack(uv),
+            normal_groups=np.concatenate(groups),
+        )
 
     def rock_mesh(self):
         return self._rock_mesh

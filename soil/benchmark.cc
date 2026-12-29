@@ -24,7 +24,7 @@ int main()
       for (int j = 0; j < 6; ++j)
       {
         Wheel w{};
-        w.center = {1.-j/2+.5*i*dt, j%2 ? .8 : -.8, w.radius-.01};
+        w.center = {1.05*(1-j/2)+.5*i*dt, j%2 ? .89 : -.89, w.radius-.01};
         w.velocity.x = .5;
         w.omega.y = .6/w.radius;
         checksum += contact.step(mode, flat, w, j+1, i, dt).force.z;

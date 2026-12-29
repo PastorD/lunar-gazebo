@@ -2,10 +2,10 @@
 
 import csv
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 
@@ -17,7 +17,9 @@ def run_gazebo(plugin: Path, world: Path, iterations: int) -> None:
     cmd = [env["LUNAR_GZ_SERVER"]] if env.get("LUNAR_GZ_SERVER") else ["gz", "sim"]
     subprocess.run(
         [*cmd, "-s", "-r", "--iterations", str(iterations), str(world)],
-        check=True, env=env, timeout=45,
+        check=True,
+        env=env,
+        timeout=45,
     )
 
 
@@ -34,7 +36,7 @@ def test_drop(plugin: Path, work: Path) -> None:
     for i, mode in enumerate(modes):
         sdf += f"""
         <model name="tire{i}">
-          <pose>{i} 0 0.27345 0 0 0</pose>
+          <pose>{i} 0 0.27 0 0 0</pose>
           <link name="wheel"><inertial><mass>100</mass>
             <inertia><ixx>2</ixx><iyy>3</iyy><izz>2</izz></inertia>
           </inertial></link>
@@ -42,7 +44,7 @@ def test_drop(plugin: Path, work: Path) -> None:
             <heightmap>{escape(str(raster))}</heightmap><mode>{mode}</mode>
             <telemetry>{escape(str(work))}/{mode}.csv</telemetry>
             <tracks>{escape(str(work))}/tracks.csv</tracks>
-            <wheel axis="0 1 0" radius="0.26345" width="0.341">wheel</wheel>
+            <wheel axis="0 1 0" radius="0.26" width="0.34">wheel</wheel>
           </plugin>
         </model>"""
     # Gravity drives one lever only. Coupling should rotate the unloaded
@@ -71,7 +73,7 @@ def test_drop(plugin: Path, work: Path) -> None:
         final = history[-1]
         force = float(final["fz"])
         sink = float(final["sinkage"])
-        print(f"{mode} after {final['time_s']} s: {force:.2f} N at {1000*sink:.2f} mm")
+        print(f"{mode} after {final['time_s']} s: {force:.2f} N at {1000 * sink:.2f} mm")
         if float(history[0]["fz"]) != 0 or float(final["time_s"]) < 2.9:
             raise RuntimeError(f"{mode} incomplete drop test")
         if not (abs(force - 162) < 3 and 0.004 < sink < 0.016):

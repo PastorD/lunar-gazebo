@@ -1,4 +1,4 @@
-"""Sensor conventions, grazing sunlight and an optional full PROMISE site test."""
+"""Sensor conventions, grazing sunlight and an optional full rover site test."""
 
 import os
 import xml.etree.ElementTree as ET
@@ -10,7 +10,7 @@ import pytest
 
 from lunar_sim import dem
 from lunar_sim.photometry import MODELS
-from lunar_sim.promise import CAMERAS
+from lunar_sim.rover import CAMERAS
 from lunar_sim.render import RaySensors, camera_rays, display, scan_rays, snapshot
 from lunar_sim.terrain import Mesh
 from lunar_sim.world import Config, Scene
@@ -67,16 +67,15 @@ def test_partial_disk_above_horizon():
 
 
 @pytest.mark.skipif(
-    not all(os.getenv(k) for k in ("PROMISE_ROOT", "LUNAR_DEM_CACHE")),
-    reason="set PROMISE_ROOT and LUNAR_DEM_CACHE to run with local data",
+    not os.getenv("LUNAR_DEM_CACHE"),
+    reason="set LUNAR_DEM_CACHE to run with local data",
 )
-def test_mouton_promise(tmp_path, monkeypatch):
+def test_mouton_rover(tmp_path, monkeypatch):
     def offline(*args, **kwargs):
         pytest.fail("place ldem.img and site20.tif in LUNAR_DEM_CACHE")
 
     monkeypatch.setattr(dem, "urlopen", offline)
     cfg = Config(
-        promise=Path(os.environ["PROMISE_ROOT"]),
         cache=Path(os.environ["LUNAR_DEM_CACHE"]),
         out=tmp_path,
         width=96,
@@ -87,13 +86,13 @@ def test_mouton_promise(tmp_path, monkeypatch):
     )
     scene = Scene(cfg)
     assert scene.dem.datum == pytest.approx(6417.530734, abs=1e-4)
-    assert scene.rover.aperture().sum() == 38171
+    assert scene.rover.aperture().sum() == 38484
     sdf = ET.parse(scene.build())
     assert sdf.findtext("world/gravity") == "0 0 -1.62"
     assert len(sdf.findall("world/model")) == len(scene.window.tiles) + 1
     assert not sdf.findall(".//collision[@name='regolith_collision']")
     assert sdf.findall(".//collision[@name='rock_collision']")
-    robot = ET.parse(tmp_path / "promise.urdf")
+    robot = ET.parse(tmp_path / "rover.urdf")
     assert len(robot.findall(".//sensor[@type='camera']")) == 4
     assert len(robot.findall(".//sensor[@type='gpu_lidar']")) == 1
     assert len(robot.findall(".//plugin[@name='lunar::SoilSystem']/wheel")) == 6

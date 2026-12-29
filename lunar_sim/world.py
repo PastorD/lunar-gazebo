@@ -9,14 +9,13 @@ import numpy as np
 
 from .dem import SITES, PolarDEM
 from .materials import write_materials
-from .promise import CAMERAS, Rover
+from .rover import CAMERAS, Rover
 from .sun import solar_visibility, sun_position
 from .terrain import DEFAULT_LEVELS, Level, Mesh, RollingWindow, Terrain
 
 
 @dataclass
 class Config:
-    promise: Path
     out: Path = Path("output")
     cache: Path = Path.home() / ".cache/lunar-gazebo"
     lat: float = SITES["mouton"][0]
@@ -28,6 +27,8 @@ class Config:
     quality: str = "standard"
     soil: str = "rigid"
     model: str = "hapke"
+    backend: str = "cpu"
+    pitch: float = 0.0
     speed: float = 0.0
     width: int = 640
     aa: int = 1
@@ -41,12 +42,15 @@ class Config:
     def __post_init__(self):
         if not (1 <= self.radius_km <= 150 and 64 <= self.width <= 2048 and abs(self.speed) <= 1):
             raise ValueError("use a 1–150 km radius, 64–2048 pixels and ±1 m/s or less")
+        if self.backend not in ("cpu", "gpu", "gl"):
+            raise ValueError("invalid photometric backend")
+        if abs(self.pitch) > 35:
+            raise ValueError("snapshot head pitch must be within ±35 degrees")
         if self.aa not in (1, 2, 3):
             raise ValueError("choose a 1, 2 or 3 sample grid per pixel axis")
         if self.soil not in ("rigid", "bekker-wong", "scm"):
             raise ValueError("invalid contact method")
         self.out = self.out.resolve()
-        self.promise = self.promise.resolve()
         self.cache = self.cache.resolve()
 
 
@@ -130,7 +134,7 @@ def terrain_model(name, surfaces, out, soil, distant=False):
 class Scene:
     def __init__(self, cfg):
         self.cfg = cfg
-        self.rover = Rover(cfg.promise)
+        self.rover = Rover()
         self.sun = sun_position(cfg.lat, cfg.lon, cfg.hour, cfg.season)
         self.dem = PolarDEM(cfg.lat, cfg.lon, cfg.cache, cfg.fine)
         self.terrain = Terrain(self.dem, seed=cfg.seed, clear_radius=cfg.clear_radius)
@@ -262,7 +266,7 @@ class Scene:
         path = self.rover.write(c.out, c.soil, c.speed, c.cameras, c.width, c.sensors)
         robot = ET.SubElement(world, "include")
         tag(robot, "uri", path.as_uri())
-        tag(robot, "name", "promise")
+        tag(robot, "name", "rover")
         tag(robot, "pose", f"0 0 {self.spawn_z} 0 0 {np.radians(c.yaw)}")
         ET.indent(root)
         file = c.out / "lunar.sdf"

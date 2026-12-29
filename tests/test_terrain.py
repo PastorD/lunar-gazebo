@@ -149,3 +149,66 @@ def test_transition_to_the_outer_dem_at_a_rolled_position():
     for p, q, z in far.vertices[: len(edges)]:
         assert edges.pop((round(p, 9), round(q, 9))) == pytest.approx(z, abs=1e-10)
     assert not edges
+
+
+def test_rock_resolution_follows_pitch_and_diameter():
+    from lunar_sim.terrain import Rock, _boulder
+
+    for d, counts in [
+        (0.07, [320, 320, 320, 1280]),
+        (0.22, [320, 320, 1280, 5120]),
+        (0.60, [320, 1280, 5120, 5120]),
+    ]:
+        rock = Rock(0, 0, 0, d, 781)
+        previous = set()
+        for step, expected in zip([0.5, 0.125, 0.0625, 0.025], counts):
+            v, f, uv, groups = _boulder(rock, step)
+            assert len(f) == expected
+            # Every coarse vertex is retained at the next finer resolution.
+            points = set(map(tuple, np.round(v, 12)))
+            assert previous.issubset(points)
+            previous = points
+            assert np.max(np.linalg.norm(v[:, :2], axis=1)) <= d / 2 + 1e-12
+            assert v[:, 2].min() < 0 < v[:, 2].max()
+        assert v[:, 2].min() == pytest.approx(-0.22 * d)
+        assert np.max(np.linalg.norm(v[:, :2], axis=1)) == pytest.approx(d / 2)
+        for actual, other in zip((v, f, uv, groups), _boulder(rock, 0.025)):
+            np.testing.assert_array_equal(actual, other)
+
+
+def test_rock_topology_uv_and_welded_normals():
+    from lunar_sim.terrain import Mesh, Rock, _boulder
+
+    for d in [0.09, 0.45]:
+        rock = Rock(1, -3, 10, d, 77, source=8)
+        v, f, uv, groups = _boulder(rock, 0.025)
+        mesh = Mesh(v, f, uv, normal_groups=groups)
+        assert len(np.unique(f)) == len(v)
+        np.testing.assert_array_equal(v[groups], v)
+        np.testing.assert_allclose(mesh.normals[groups], mesh.normals)
+        np.testing.assert_allclose(np.linalg.norm(mesh.normals, axis=1), 1)
+        # No UV face folds across a seam or collapses at the poles.
+        assert np.max(np.ptp(uv[f, 0], axis=1)) < 0.5
+        a, b, c = uv[f].transpose(1, 0, 2)
+        uv_area = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
+        assert np.min(np.abs(uv_area)) > 1e-9
+        # After rejoining split UVs, every directed edge has one reverse.
+        indices = groups[f]
+        edges = np.stack((indices, np.roll(indices, -1, axis=1)), axis=-1).reshape(-1, 2)
+        directed = set(map(tuple, edges))
+        assert len(directed) == len(edges)
+        assert all((b, a) in directed for a, b in directed)
+        assert len(np.unique(groups)) - len(edges) // 2 + len(f) == 2
+
+
+def test_reloading_rock_tiles_restores_the_same_mesh():
+    w = RollingWindow(Terrain(plane, clear_radius=2.4), levels=(Level(8, 128, 1),))
+    tile = w.update(0, 0)[0][0]
+    before = tile.rock_mesh()
+    assert len(before.faces) > 0
+    w.update(30, 0)
+    assert tile.name not in w.tiles
+    w.update(0, 0)
+    after = w.tiles[tile.name].rock_mesh()
+    for key in ("vertices", "faces", "normals", "uv"):
+        np.testing.assert_array_equal(getattr(before, key), getattr(after, key))

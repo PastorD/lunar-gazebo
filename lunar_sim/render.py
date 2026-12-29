@@ -9,7 +9,7 @@ from PIL import Image
 
 from .materials import _srgb, texture_arrays
 from .photometry import shade
-from .promise import transform
+from .rover import transform
 
 
 def unit(v):
@@ -91,6 +91,7 @@ class RaySensors:
     """Static scene acceleration rebuilt when the Gazebo window changes."""
 
     def __init__(self, scene):
+        self.gpu = None
         self.scene = scene
         self.rover = scene.rover
         self.world = EmbreeScene()
@@ -104,6 +105,24 @@ class RaySensors:
         if not self.geometry:
             raise ValueError("call scene.update before constructing ray sensors")
 
+    def close(self):
+        # EGL contexts must be released from the thread that owns them.
+        if self.gpu is not None:
+            self.gpu.close()
+            self.gpu = None
+
+    def _shader(self):
+        backend = getattr(self.scene.cfg, "backend", "cpu")
+        if backend == "cpu":
+            return shade
+        if self.gpu is None:
+            from .gpu import GPUPhotometry
+
+            self.gpu = GPUPhotometry(require_hardware=backend == "gpu")
+            print(f"Photometry device {self.gpu.renderer}", flush=True)
+            (self.scene.cfg.out / "renderer.txt").write_text(self.gpu.renderer + "\n")
+        return self.gpu.shade
+
     def add(self, kind, mesh):
         if len(mesh.faces):
             primitive = TriangleMesh(
@@ -115,7 +134,11 @@ class RaySensors:
 
     def pose(self, name, head=None):
         if head is None:
-            head = self.default_base @ self.rover.frames["head_pitch_link"]
+            head = (
+                self.default_base
+                @ self.rover.frames["head_pitch_link"]
+                @ transform([0, 0, 0], [0, np.radians(self.scene.cfg.pitch), 0])
+            )
         return head @ self.rover.sensor_in_head(name)
 
     def scan(self, head=None):
@@ -133,6 +156,7 @@ class RaySensors:
         return ranges, (ranges[..., None] * rays).astype("f")
 
     def _samples(self, origin, rays, width, models, disc_samples):
+        evaluate = self._shader()
         hit = _query(self.world, np.broadcast_to(origin, rays.shape), rays)
         good = hit["geomID"] >= 0
         distance = np.where(good, hit["tfar"], np.nan)
@@ -188,7 +212,7 @@ class RaySensors:
                     view = -rays[good][lit]
                     for model in models:
                         radiance[model][lit] += (
-                            shade(normals[lit], light, view, model, relative_albedo=albedo[lit])
+                            evaluate(normals[lit], light, view, model, relative_albedo=albedo[lit])
                             / disc_samples
                         )
         return good, distance, radiance
@@ -235,6 +259,13 @@ class RaySensors:
 
 def snapshot(scene, models=None, disc_samples=None):
     sensors = RaySensors(scene)
+    try:
+        return _snapshot(scene, sensors, models, disc_samples)
+    finally:
+        sensors.close()
+
+
+def _snapshot(scene, sensors, models, disc_samples):
     out = scene.cfg.out
     ranges, xyz = sensors.scan()
     np.savez_compressed(
