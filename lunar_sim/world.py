@@ -1,0 +1,266 @@
+"""Generate Gazebo SDF and keep rolling meshes, camera geometry and contact data together."""
+
+import json
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .dem import SITES, PolarDEM
+from .materials import write_materials
+from .promise import CAMERAS, Rover
+from .sun import solar_visibility, sun_position
+from .terrain import DEFAULT_LEVELS, Level, Mesh, RollingWindow, Terrain
+
+
+@dataclass
+class Config:
+    promise: Path
+    out: Path = Path("output")
+    cache: Path = Path.home() / ".cache/lunar-gazebo"
+    lat: float = SITES["mouton"][0]
+    lon: float = SITES["mouton"][1]
+    hour: float = 14.0
+    season: float = 270.0
+    radius_km: float = 80.0
+    seed: int = 42
+    quality: str = "standard"
+    soil: str = "rigid"
+    model: str = "hapke"
+    speed: float = 0.0
+    width: int = 640
+    yaw: float = 0.0
+    clear_radius: float = 2.4
+    cameras: tuple = CAMERAS[:2]
+    sensors: bool = True
+    fine: bool = True
+
+    def __post_init__(self):
+        if not (1 <= self.radius_km <= 150 and 64 <= self.width <= 2048 and abs(self.speed) <= 1):
+            raise ValueError("use a 1–150 km radius, 64–2048 pixels and ±1 m/s or less")
+        if self.soil not in ("rigid", "bekker-wong", "scm"):
+            raise ValueError("invalid contact method")
+        self.out = self.out.resolve()
+        self.promise = self.promise.resolve()
+        self.cache = self.cache.resolve()
+
+
+def backdrop(window, radius, fast=False):
+    """Connect the perimeter to polar DEM rings. Never invent heights beyond the raster."""
+    x0, y0, x1, y1 = window.bounds
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+    extent = (x1 - x0) / 2
+    count = round(2 * extent / window.levels[-1].step)
+    t = np.linspace(-1, 1, count, endpoint=False)
+    e = np.ones_like(t)
+    square = np.vstack((np.c_[t, -e], np.c_[e, t], np.c_[-t, e], np.c_[-e, -t]))
+    length = np.linalg.norm(square, axis=1)
+    # First ring is the exact square tile boundary. Blend into circular rings.
+    r = np.geomspace(extent, radius, 90 if fast else 240)[:, None]
+    blend = np.minimum(1, (r - extent) / (3 * extent))
+    distance = r * (1 + (1 - blend) * (length - 1))
+    x, y = (distance[..., None] * (square / length[:, None])).transpose(2, 0, 1)
+    x += cx
+    y += cy
+    z = window.terrain.dem(x, y)
+    z[0] = window.terrain.height(x[0], y[0])
+    z[1] = 0.5 * (z[1] + window.terrain.height(x[1], y[1]))
+    a = np.arange(x.size - len(square)).reshape(-1, len(square))
+    b = np.roll(a, -1, axis=1)
+    k = len(square)
+    faces = np.vstack(
+        (
+            np.stack((a, a + k, b + k), axis=-1).reshape(-1, 3),
+            np.stack((a, b + k, b), axis=-1).reshape(-1, 3),
+        )
+    )
+    v = np.c_[x.ravel(), y.ravel(), z.ravel()]
+    valid = np.isfinite(v[:, 2])
+    if not valid.all():
+        faces = np.cumsum(valid)[faces[valid[faces].all(axis=1)]] - 1
+        v = v[valid]
+    return Mesh(v, faces.astype("i"), v[:, :2] / 2)
+
+
+def tag(parent, key, value):
+    ET.SubElement(parent, key).text = str(value)
+
+
+def terrain_model(name, surfaces, out, soil, distant=False):
+    model = ET.Element("model", name=name)
+    tag(model, "static", "true")
+    link = ET.SubElement(model, "link", name="terrain")
+    for kind, mesh in surfaces:
+        if not len(mesh.faces):
+            continue
+        if not np.isfinite(mesh.vertices).all():
+            raise ValueError("local window is outside LOLA coverage")
+        uri = mesh.write_obj(out / f"{name}_{kind}.obj").as_uri()
+        visual = ET.SubElement(link, "visual", name=kind)
+        geom = ET.SubElement(visual, "geometry")
+        tag(ET.SubElement(geom, "mesh"), "uri", uri)
+        tag(visual, "cast_shadows", "false" if distant else "true")
+        material = ET.SubElement(visual, "material")
+        if distant:
+            tag(material, "diffuse", ".41 .40 .39 1")
+            tag(material, "specular", "0 0 0 1")
+        else:
+            # OGRE2 multiplies the sampled albedo by the material's diffuse tint.
+            tag(material, "diffuse", "1 1 1 1")
+            tag(material, "ambient", "1 1 1 1")
+            pbr = ET.SubElement(ET.SubElement(material, "pbr"), "metal")
+            tag(pbr, "metalness", 0)
+            for key, channel in [
+                ("albedo_map", "albedo"),
+                ("normal_map", "normal"),
+                ("roughness_map", "roughness"),
+            ]:
+                tag(pbr, key, (out / f"{kind}_{channel}.png").as_uri())
+            if soil == "rigid" or kind == "rock":
+                collision = ET.SubElement(link, "collision", name=kind + "_collision")
+                collision.append(geom)
+    return model
+
+
+class Scene:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.rover = Rover(cfg.promise)
+        self.sun = sun_position(cfg.lat, cfg.lon, cfg.hour, cfg.season)
+        self.dem = PolarDEM(cfg.lat, cfg.lon, cfg.cache, cfg.fine)
+        self.terrain = Terrain(self.dem, seed=cfg.seed, clear_radius=cfg.clear_radius)
+        levels = {
+            "fast": (Level(8, 64, 2), Level(16, 32, 2), Level(32, 32, 2)),
+            "standard": DEFAULT_LEVELS,
+            "fine": (Level(4, 160, 2), Level(8, 160, 2), *DEFAULT_LEVELS[1:]),
+        }
+        # In fine mode the intermediate coverage is 8, 16, 32, 64 metres.
+        self.window = RollingWindow(self.terrain, levels=levels[cfg.quality])
+        self.models = {}
+        self.far_name = None
+        self.spawn_z = float(self.terrain.height(0.0, 0.0)) + 0.91
+        self.cfg.out.mkdir(exist_ok=True, parents=True)
+
+    def update(self, x, y, export=True):
+        """One generation step. Export returns XML elements ready for UserCommands."""
+        old = getattr(self.window, "bounds", None)
+        added, removed = self.window.update(x, y)
+        if not added:
+            return [], []
+        new = {}
+        if export:
+            for tile in added:
+                new[tile.name] = terrain_model(
+                    tile.name,
+                    [("regolith", tile.mesh()), ("rock", tile.rock_mesh())],
+                    self.cfg.out,
+                    self.cfg.soil,
+                )
+        if self.window.bounds != old or self.far_name is None:
+            self.far = backdrop(self.window, self.cfg.radius_km * 1000, self.cfg.quality == "fast")
+            if self.far_name:
+                removed.append(self.far_name)
+            self.far_name = "horizon_%d_%d" % self.window.bounds[:2]
+            if export:
+                new[self.far_name] = terrain_model(
+                    self.far_name, [("regolith", self.far)], self.cfg.out, self.cfg.soil, True
+                )
+        if export and self.cfg.soil != "rigid":
+            self.write_contact_grid(x, y)
+        for name in removed:
+            self.models.pop(name, None)
+        self.models.update(new)
+        return list(new.values()), removed
+
+    def write_contact_grid(self, x, y):
+        # Extend beyond the inner tile refresh boundary on all sides.
+        dx = {"fast": 0.08, "standard": 0.04, "fine": 0.025}[self.cfg.quality]
+        r = 12 if self.cfg.quality == "fine" else 20
+        axis = np.arange(-r, r + 0.5 * dx, dx)
+        cx, cy = (round(q / dx) * dx for q in (x, y))
+        z = self.terrain.height(axis[None, :] + cx, axis[:, None] + cy)
+        if not np.isfinite(z).all():
+            raise ValueError("soil contact grid outside the DEM")
+        tmp = self.cfg.out / "soil.tmp"
+        with tmp.open("wb") as f:
+            f.write(f"{len(axis)} {len(axis)} {cx - r} {cy - r} {dx}\n".encode())
+            np.asarray(z, dtype="<f4").tofile(f)
+        tmp.replace(self.cfg.out / "soil.bin")
+
+    def metadata(self):
+        c = self.cfg
+        radius = c.radius_km * 1000
+        az = np.arange(0.0, 360.0, 0.5)
+        h, d, complete = self.dem.horizon(az, radius)
+        np.savetxt(
+            c.out / "horizon.csv",
+            np.c_[az, h, d, complete],
+            delimiter=",",
+            fmt="%.7g",
+            header="azimuth_deg,elevation_deg,ridge_range_m,full_distance_covered",
+            comments="",
+        )
+        elev, dist, covered = self.dem.horizon(self.sun.azimuth_deg, radius)
+        self.visibility = float(solar_visibility(self.sun.elevation_deg, elev[0]))
+        info = dict(
+            config=vars(c),
+            dem_sources=self.dem.sources,
+            site=self.dem.site,
+            datum_m=self.dem.datum,
+            ridge_deg=elev[0],
+            ridge_range_m=dist[0],
+            sun_disc_fraction=self.visibility,
+            sun_coverage=bool(covered[0]),
+            horizon_coverage=float(complete.mean()),
+            sun={**vars(self.sun), "direction": self.sun.direction.tolist()},
+            tiles=len(self.window.tiles),
+        )
+        (c.out / "scene.json").write_text(json.dumps(info, default=str, indent=2) + "\n")
+        return info
+
+    def build(self):
+        c = self.cfg
+        write_materials(c.out, c.seed)
+        (c.out / "lunar.mtl").write_text("newmtl ground\nKd 1 1 1\nKs 0 0 0\n")
+        self.update(0, 0)
+        self.metadata()
+        root = ET.Element("sdf", version="1.12")
+        world = ET.SubElement(root, "world", name="lunar")
+        tag(world, "gravity", "0 0 -1.62")
+        physics = ET.SubElement(world, "physics", name="lunar", type="ignored")
+        tag(physics, "max_step_size", 0.001)
+        tag(physics, "real_time_factor", 1.0)
+        scene = ET.SubElement(world, "scene")
+        tag(scene, "ambient", "0 0 0 1")
+        tag(scene, "background", "0 0 0 1")
+        tag(scene, "shadows", "true")
+        systems = [
+            ("physics", "Physics"),
+            ("user-commands", "UserCommands"),
+            ("scene-broadcaster", "SceneBroadcaster"),
+        ]
+        if c.sensors:
+            systems.append(("sensors", "Sensors"))
+        for fname, cls in systems:
+            plugin = ET.SubElement(
+                world, "plugin", filename=f"gz-sim-{fname}-system", name=f"gz::sim::systems::{cls}"
+            )
+            if cls == "Sensors":
+                tag(plugin, "render_engine", "ogre2")
+        sun = ET.SubElement(world, "light", type="directional", name="sun")
+        tag(sun, "cast_shadows", "true")
+        tag(sun, "direction", " ".join(map(str, -self.sun.direction)))
+        tag(sun, "diffuse", "1 1 1 1")
+        tag(sun, "specular", "1 1 1 1")
+        tag(sun, "intensity", 5 * self.visibility)
+        world.extend(self.models.values())
+        path = self.rover.write(c.out, c.soil, c.speed, c.cameras, c.width, c.sensors)
+        robot = ET.SubElement(world, "include")
+        tag(robot, "uri", path.as_uri())
+        tag(robot, "name", "promise")
+        tag(robot, "pose", f"0 0 {self.spawn_z} 0 0 {np.radians(c.yaw)}")
+        ET.indent(root)
+        file = c.out / "lunar.sdf"
+        ET.ElementTree(root).write(file, encoding="utf-8", xml_declaration=True)
+        return file

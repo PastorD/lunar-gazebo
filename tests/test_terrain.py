@@ -1,0 +1,151 @@
+import math
+from collections import Counter
+
+import numpy as np
+import pytest
+
+from lunar_sim.terrain import Crater, Level, RollingWindow, Terrain, lifetime_myr
+
+
+def plane(x, y):
+    return 0.031 * x - 0.062 * y + 2
+
+
+def test_dem_and_optional_pad():
+    t = Terrain(plane, crater_density=0.0, roughness=0, rock_density=0.0)
+    x, y = np.arange(10), np.arange(4)[:, None]
+    np.testing.assert_array_equal(t.height(x, y), plane(x, y))
+    assert t.rocks(-4, -4, 4, 4) == []
+    t = Terrain(plane, clear_radius=2.4)
+    np.testing.assert_array_equal(t.height([-2.4, 0.0, 1.0], [0.0, 0.0, -1.0]), [2.0, 2.0, 2.0])
+    assert all(math.hypot(r.x, r.y) > 2.4 + r.diameter / 2 for r in t.rocks(-6, -6, 6, 6))
+    with pytest.raises(ValueError, match="nonfinite"):
+        Terrain(lambda x, y: np.nan).height(0.0, 0.0)
+
+
+def test_sampling_is_independent_of_bounds_and_input_order():
+    t = Terrain(plane, seed=13)
+    x, y = np.random.default_rng(42).uniform(-15, 15, (2, 20))
+    expected = t.height(x, y)
+    np.testing.assert_allclose([t.height(i, j) for i, j in zip(x, y)], expected, atol=1e-14)
+    np.testing.assert_allclose(t.height(x[::-1], y[::-1])[::-1], expected, atol=1e-14)
+    assert not np.allclose(Terrain(plane, seed=14).height(x, y), expected)
+    a = t.rocks(-16, -5, 16, 5)
+    b = t.rocks(-16, -5, 0, 5) + t.rocks(0, -5, 16, 5)
+    assert len(a) > 10
+    assert set(a) == set(b)
+    for i, r in enumerate(a):
+        for other in a[i + 1 :]:
+            assert math.hypot(r.x - other.x, r.y - other.y) >= (r.diameter + other.diameter) / 2
+
+
+def test_diffusion_and_diameter_dependence():
+    assert lifetime_myr(10) == pytest.approx(133.3)
+    assert lifetime_myr(1) < lifetime_myr(2) < lifetime_myr(10)
+    young, middle, old = [
+        Crater(0.0, 0.0, 4.0, t * lifetime_myr(4), 0.10, 4) for t in (0.0, 0.5, 1.0)
+    ]
+    assert young.elevation(2) - young.elevation(0) == pytest.approx(0.4)
+    assert np.ptp(young.profile) > np.ptp(middle.profile) > np.ptp(old.profile)
+    assert np.ptp(old.profile) / 4 == pytest.approx(0.04, abs=0.0001)
+    assert old.elevation(0.0) > young.elevation(0.0)
+    assert old.elevation(2.0) < young.elevation(2.0)
+    assert old.elevation(5.0) == 0.0
+
+
+def test_truncated_counts_and_crater_dependent_ejecta():
+    t = Terrain(plane)
+    cs = t.craters(-50, -50, 50, 50)
+    for d in (0.5, 1.0, 2.0):
+        mu = 10000 * 0.079433 * (d**-2 - t.max_crater**-2)
+        assert abs(sum(c.diameter >= d for c in cs) - mu) < 4 * math.sqrt(mu)
+    by_seed = {c.seed: c for c in cs}
+    ejecta = [r for r in t.rocks(-22, -22, 22, 22) if r.source is not None]
+    assert len(ejecta) > 10
+    for rock in ejecta:
+        c = by_seed[rock.source]
+        q = math.hypot(c.x - rock.x, c.y - rock.y) * 2 / c.diameter
+        assert 1 <= q <= 4
+        assert 0.07 <= rock.diameter <= min(2.0, 0.17 * c.diameter * q**-0.6)
+
+
+def _check_topology(w):
+    # Every geometric edge is shared by two faces except at the outer boundary.
+    edges = Counter()
+    normals = {}
+    area = 0.0
+    for tile in w.tiles.values():
+        m = tile.mesh()
+        assert np.all(m.normals[:, 2] > 0)
+        for xyz, normal in zip(m.vertices, m.normals):
+            key = tuple(xyz)
+            if key in normals:
+                assert np.allclose(normals[key], normal)
+            normals[key] = normal
+        np.testing.assert_allclose(m.uv, m.vertices[:, :2] / 2)
+        a, b, c = m.vertices[m.faces].transpose(1, 0, 2)
+        projected = np.cross(b - a, c - a)[:, 2]
+        assert np.all(projected > 0)
+        area += 0.5 * projected.sum()
+        for u, v in ((a, b), (b, c), (c, a)):
+            edges.update(tuple(sorted((tuple(p), tuple(q)))) for p, q in zip(u, v))
+    x0, y0, x1, y1 = w.bounds
+    assert area == pytest.approx((x1 - x0) * (y1 - y0))
+    for (p, q), count in edges.items():
+        exterior = (p[0] == q[0] and p[0] in (x0, x1)) or (p[1] == q[1] and p[1] in (y0, y1))
+        assert count == (1 if exterior else 2)
+
+
+def test_nested_window_stitching_at_partial_and_full_edges():
+    w = RollingWindow(Terrain(plane), levels=(Level(2, 16, 2), Level(4, 8, 2), Level(8, 8, 2)))
+    first, removed = w.update(0, 0)
+    assert len(first) == 40 and not removed
+    assert w.bounds == (-16, -16, 16, 16)
+    assert w.update(1, 1) == ([], [])
+    _check_topology(w)
+    initial = set(w.tiles)
+    a, r = w.update(2.5, -2.5)
+    assert 0 < len(a) < len(first)
+    assert {t.name for t in a} == set(w.tiles) - initial
+    assert set(r) == initial - set(w.tiles)
+    _check_topology(w)
+    w.update(100, 8)
+    _check_topology(w)
+    w.update(0, 0)
+    for t in first:
+        np.testing.assert_array_equal(t.mesh().vertices, w.tiles[t.name].mesh().vertices)
+    with pytest.raises(ValueError):
+        RollingWindow(Terrain(plane), levels=(Level(4, 8, 2), Level(9, 8, 2)))
+
+
+def test_obj_and_rock_contact(tmp_path):
+    w = RollingWindow(Terrain(plane, roughness=0.0, crater_density=0.0), levels=(Level(8, 96, 1),))
+    tile = w.update(0.0, 0.0)[0][0]
+    assert tile._ground(-2.01, -3.3) == pytest.approx(plane(-2.01, -3.3))
+    rocks = tile.rock_mesh()
+    assert len(rocks.faces) > 0
+    assert np.allclose(np.linalg.norm(rocks.normals, axis=-1), 1)
+    assert np.isfinite(rocks.uv).all()
+    obj = rocks.write_obj(tmp_path / "out" / "rocks.obj")
+    lines = obj.read_text().splitlines()
+    for prefix in ("v ", "vn ", "vt "):
+        assert sum(l.startswith(prefix) for l in lines) == len(rocks.vertices)
+    assert sum(l.startswith("f ") for l in lines) == len(rocks.faces)
+
+
+def test_transition_to_the_outer_dem_at_a_rolled_position():
+    from lunar_sim.world import backdrop
+
+    w = RollingWindow(Terrain(plane), levels=(Level(2, 20, 2), Level(4, 8, 2), Level(8, 8, 2)))
+    w.update(11.0, -7.0)
+    x0, y0, x1, y1 = w.bounds
+    edges = {}
+    for tile in w.tiles.values():
+        m = tile.mesh()
+        x, y, _ = m.vertices.T
+        for p, q, z in m.vertices[(x == x0) | (x == x1) | (y == y0) | (y == y1)]:
+            edges[round(p, 9), round(q, 9)] = z
+    far = backdrop(w, 2000, fast=True)
+    for p, q, z in far.vertices[: len(edges)]:
+        assert edges.pop((round(p, 9), round(q, 9))) == pytest.approx(z, abs=1e-10)
+    assert not edges

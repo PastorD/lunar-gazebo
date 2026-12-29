@@ -1,0 +1,159 @@
+"""Generate, drive or ray trace a lunar site."""
+
+import argparse
+import os
+from pathlib import Path
+
+from .dem import SITES
+from .photometry import MODELS
+from .promise import CAMERAS
+from .world import Config, Scene
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    p.add_argument("action", choices=["build", "run", "snapshot"])
+    p.add_argument(
+        "--promise",
+        type=Path,
+        default=Path(os.getenv("PROMISE_ROOT", "../promise-rover-models")),
+        help="PROMISE repository or promise_description directory",
+    )
+    p.add_argument(
+        "--out", type=Path, default=Path("output"), help="specific directory for this run"
+    )
+    p.add_argument("--cache", type=Path, default=Config.cache, help="verified LOLA cache")
+    location = p.add_mutually_exclusive_group()
+    location.add_argument("--site", choices=SITES, default="mouton", help="polar preset")
+    location.add_argument(
+        "--location", nargs=2, type=float, metavar=("LAT", "LON"), help="degrees, east positive"
+    )
+    p.add_argument("--regional-only", action="store_true", help="skip adjusted 5 m grid")
+    p.add_argument("--radius-km", type=float, default=80.0, help="regional terrain radius, 1–150")
+    p.add_argument("--seed", type=int, default=42, help="procedural random seed")
+    p.add_argument(
+        "--quality",
+        choices=["fast", "standard", "fine"],
+        default="standard",
+        help="mesh resolution",
+    )
+    p.add_argument(
+        "--clear-radius",
+        type=float,
+        default=2.4,
+        help="level spawn pad radius, m. Zero disables it",
+    )
+    p.add_argument("--hour", type=float, default=14.0, help="local solar hour over a lunar day")
+    p.add_argument(
+        "--season", type=float, default=270.0, help="solar longitude, 270 is southern summer"
+    )
+    p.add_argument("--yaw", type=float, default=0.0, help="initial yaw, degrees CCW from east")
+    p.add_argument("--speed", type=float, default=0.0, help="commanded wheel peripheral speed, m/s")
+    p.add_argument(
+        "--soil", choices=["rigid", "bekker-wong", "scm"], default="rigid", help="contact model"
+    )
+    p.add_argument("--model", choices=MODELS, default="hapke", help="ray-traced camera response")
+    p.add_argument(
+        "--disc-samples",
+        type=int,
+        default=1,
+        help="shadow rays per hit, use 7 or more for penumbrae",
+    )
+    p.add_argument("--compare", action="store_true", help="output every model in a single snapshot")
+    p.add_argument("--width", type=int, default=640, help="camera width in pixels (16:9)")
+    p.add_argument(
+        "--cameras", choices=["left", "stereo", "all"], default="stereo", help="camera set"
+    )
+    p.add_argument(
+        "--physics-only", action="store_true", help="disable all optical and lidar sensors"
+    )
+    p.add_argument("--headless", action="store_true", help="server only with EGL")
+    p.add_argument(
+        "--photo-hz",
+        type=float,
+        default=1.0,
+        help="live photometric update target in sim Hz, zero for OGRE only",
+    )
+    p.add_argument(
+        "--until",
+        type=float,
+        default=0.0,
+        help="stop after this many seconds of simulated time, zero for continuous",
+    )
+    p.add_argument(
+        "--timeout", type=float, default=0.0, help="optional live wall time limit in seconds"
+    )
+    p.add_argument(
+        "--record",
+        action="store_true",
+        help="save latest native and photometric samples (run only)",
+    )
+    return p
+
+
+def main():
+    p = parser()
+    a = p.parse_args()
+    if a.compare and a.action != "snapshot":
+        p.error("--compare requires snapshot")
+    if a.physics_only and (a.record or a.action == "snapshot"):
+        p.error("sensors required for recording and snapshots")
+    if a.disc_samples < 1 or min(a.clear_radius, a.until, a.timeout, a.photo_hz) < 0:
+        p.error("invalid sample count, spawn radius, rate or duration")
+    lat, lon = a.location or SITES[a.site]
+    cfg = Config(
+        promise=a.promise,
+        out=a.out,
+        cache=a.cache,
+        lat=lat,
+        lon=lon,
+        hour=a.hour,
+        season=a.season,
+        radius_km=a.radius_km,
+        seed=a.seed,
+        quality=a.quality,
+        soil=a.soil,
+        model=a.model,
+        speed=a.speed,
+        width=a.width,
+        yaw=a.yaw,
+        clear_radius=a.clear_radius,
+        cameras=CAMERAS[: {"left": 1, "stereo": 2, "all": 4}[a.cameras]],
+        sensors=not a.physics_only,
+        fine=not a.regional_only,
+    )
+    s = Scene(cfg)
+    print(
+        f"Site ({lat}, {lon}), datum {s.dem.datum:.3f} m, Sun azimuth {s.sun.azimuth_deg:.2f}°, "
+        f"elevation {s.sun.elevation_deg:.2f}°",
+        flush=True,
+    )
+    if a.action == "snapshot":
+        from .render import snapshot
+
+        s.update(0, 0, False)
+        s.metadata()
+        valid = snapshot(s, MODELS if a.compare else None, a.disc_samples)
+        print(f"{valid} valid OS1 beams, images and arrays in {cfg.out}")
+        return
+    file = s.build()
+    print(f"World written to {file}", flush=True)
+    if a.action == "run":
+        from .live import launch
+
+        launch(
+            s,
+            file,
+            headless=a.headless,
+            rate=a.photo_hz,
+            disc_samples=a.disc_samples,
+            until=a.until,
+            timeout=a.timeout,
+            record=a.record,
+        )
+
+
+if __name__ == "__main__":
+    main()
