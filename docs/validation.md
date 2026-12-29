@@ -4,7 +4,7 @@ These runs used the built-in six-wheel rocker–bogie rover at Mons Mouton, with
 
 ## Reproduce the cover image
 
-From the repository root, render the [Mons Mouton view](images/mouton-hapke.png) or regenerate the complete gallery in a separate folder.
+The [Mons Mouton view](images/mouton-hapke.png), gallery and recorded sensor and mobility runs used [bilinear DEM sampling](https://github.com/PastorD/lunar-gazebo/tree/cec93d008a67f617b4ad6b66517fe58a16c2303c). Use that revision to reproduce the archived frames. On current builds the commands below use the same poses with [cubic interpolation](terrain.md#projection-interpolation-and-curvature). Changes in slope can shift shadows, ranges and wheel paths.
 
 ```bash
 uv run --locked lunar snapshot --site mouton --quality fine --width 896 \
@@ -13,7 +13,14 @@ uv run --locked lunar snapshot --site mouton --quality fine --width 896 \
 uv run --locked python -m tools.gallery --out output/gallery
 ```
 
-The left camera looks east with 10° downward pitch. The [gallery script](../tools/gallery.py) records the view, illumination, seed and DEM source grid of each scene in `gallery.json`. All images use the initial head pose before suspension settling. At Mons Mouton the 5 m grid gave a height of 6,417.531 m. The 80 km horizon profile had full coverage, with an azimuth of 329.86° toward the Sun, a 0.838° ridge at 115 m on that bearing, and the Sun at 5.505°. Regional elevations are measured. Individual nearby rocks and small craters are synthetic.
+The left camera looks east with 10° downward pitch. The [gallery script](../tools/gallery.py) records the view, illumination, seed and DEM source grid of each scene in `gallery.json`. All images use the initial head pose before suspension settling. Regional elevations are measured. Individual nearby rocks and small craters are synthetic.
+
+At Mons Mouton the Sun is 5.505° above horizontal at azimuth 329.86° for this exposure. Both samplers gave complete 80 km horizon coverage. The ridge toward the Sun remained 115 m away. Compare these values with the generated `scene.json`.
+
+| DEM sampling | Origin height, m | Ridge angle toward the Sun |
+|---|---:|---:|
+| Bilinear, archived gallery | 6,417.531 | 0.838° |
+| Cubic, current build | 6,417.580 | 0.813° |
 
 ## Sensors at Mons Mouton
 

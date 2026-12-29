@@ -8,7 +8,7 @@ Start with a local east–north–up height function from the LOLA DEM. The regi
 
 The loader follows the [MoonFall polar map](https://github.com/PastorD/moonfall-drone-models/blob/d57265fd31329687578425bb28635d264e6365c2/web/site/polar.js). It reads the full [LOLA LDEM_80S_80M raster](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) and, when the origin falls inside a supported site, the site's adjusted 5 m surface from [NASA GSFC PGDA product 78](https://pgda.gsfc.nasa.gov/products/78). These are LRO Lunar Orbiter Laser Altimeter products. Source URLs and SHA-256 values for each run are recorded in `scene.json`. Files are verified before atomic placement in the cache. Use `--regional-only` for the regional product alone.
 
-| Preset | Latitude ° | East longitude ° | Fine grid | Sampled elevation, m |
+| Preset | Latitude ° | East longitude ° | Fine grid | Archived gallery height, m |
 |---|---:|---:|---|---:|
 | `mouton` | −85.42088 | 31.6218 | 20 | 6417.53 |
 | `pole` | −90 | 0 | 04 | 1289.36 |
@@ -19,7 +19,9 @@ The loader follows the [MoonFall polar map](https://github.com/PastorD/moonfall-
 | `nobile` | −85.4381 | 37.36667 | Regional | 5945.00 |
 | `cabeus` | −86.9243 | −71.5651 | Regional | −2231.14 |
 
-These are interpolated heights above the 1,737,400 m reference radius. Displayed precision helps reproduce sampling. Actual terrain uncertainty is larger. Arbitrary locations can also select grid 07. The six local products in [dem.py](../lunar_sim/dem.py) are a subset of PGDA. The loader chooses the best available interior margin at startup, with a smooth transition to the regional grid over the outer 500 m. A long drive across a site boundary falls back to the regional grid. Restart at a new origin to switch sites.
+The [archived gallery](validation.md#reproduce-the-cover-image) used bilinear interpolation. For the current cubic height above the 1,737,400 m reference radius, read `datum_m` in the generated `scene.json`. Displayed precision exceeds the accuracy of the terrain data.
+
+Arbitrary locations can also select grid 07. The six local products in [dem.py](../lunar_sim/dem.py) are a subset of PGDA. The loader chooses the best available interior margin at startup, with a smooth transition to the regional grid over the outer 500 m. A long drive across a site boundary falls back to the regional grid. Restart at a new origin to switch sites.
 
 ### Reproduce a site and inspect its coverage
 
@@ -30,18 +32,24 @@ uv run --locked lunar snapshot --location -89.4632 -137.49 --radius-km 150 \
   --quality standard --width 640 --cameras left --out output/ridge
 ```
 
-The first command recreates the Mons Mouton gallery view. Open `scene.json` in the output directory first. Check `site`, `datum_m`, `dem_sources`, `horizon_coverage`, `ridge_range_m` and `sun_disc_fraction`. These identify the source grid, reference height and whether terrain blocks the Sun from a nominal position 2 m above the site. Use `--cache DIR` to share terrain downloads across experiments. The default cache is `~/.cache/lunar-gazebo`. Each cached file is rechecked against its expected SHA-256 before use. A failed transfer leaves the prior file untouched. For field use, run a small snapshot at each required site before going offline.
+The first command uses the Mons Mouton gallery pose. Open `scene.json` in the output directory first. Check `site`, `datum_m`, `dem_sources`, `dem_interpolation`, `horizon_coverage`, `ridge_range_m` and `sun_disc_fraction`. These identify the source grid, reference height and whether terrain blocks the Sun from a nominal position 2 m above the site. Use `--cache DIR` to share terrain downloads across experiments. The default cache is `~/.cache/lunar-gazebo`. Each cached file is rechecked against its expected SHA-256 before use. A failed transfer leaves the prior file untouched. For field use, run a small snapshot at each required site before going offline.
 
-The regional raster is 7,600 × 7,600 little-endian 16-bit integers scaled by 0.5 m. The 5 m products are memory-mapped floating-point GeoTIFFs. The cache holds the complete regional grid and the local grids that have been used. Sampling touches the parts needed by the selected site and viewing radius.
+The regional raster is 7,600 × 7,600 little-endian 16-bit integers scaled by 0.5 m. The 5 m products are memory-mapped floating-point GeoTIFFs. The cache holds the complete regional grid and the local grids that have been used.
 
 ### Projection, interpolation and curvature
 
 Use planetocentric latitude from −90° to −80.2° and longitude from −180° to +180° east. At the pole, longitude sets the orientation of the horizontal axes. The simulation uses local east, north and up in metres. The map uses south polar stereographic coordinates in the Moon's mean Earth/polar axis frame (MOON_ME). Its positive X axis points along 90° east and positive Y along 0° longitude.
 
 1. For local east and north offsets $e,n$, let $p$ be latitude plus 90° and $l$ longitude, both converted to radians. With lunar reference radius $R$, set $L=\sqrt{R^2+e^2+n^2}$, $k=2R/(L+R\cos p-n\sin p)$ and $q=R\sin p+n\cos p$. Project the ray from the lunar centre through the tangent plane to $X=k(e\cos l+q\sin l)$ and $Y=k(q\cos l-e\sin l)$.
-2. Bilinearly sample the regional grid at column $3799.5+X/80$ and row $3799.5-Y/80$. The fractional offset places the pole between the four central pixels. For a fine product with upper-left corner $X_0,Y_0$, the corresponding coordinates are $(X-X_0)/5-0.5$ and $(Y_0-Y)/5-0.5$.
+2. Sample both grids with interpolating cubic B-splines. The regional column is $3799.5+X/80$ and the row is $3799.5-Y/80$. The fractional offset places the pole between the four central pixels. For a fine product with upper-left corner $X_0,Y_0$, the corresponding coordinates are $(X-X_0)/5-0.5$ and $(Y_0-Y)/5-0.5$.
 3. Let $t$ be distance from the fine grid's outer pixel centres in units of 500 m, clamped to 0–1. Blend fine and coarse heights with $w=t^2(3-2t)$ and $h=(1-w)h_{80}+wh_5$. Missing, nonfinite or implausible fine elevations of absolute value 15 km or larger fall back to the regional grid. A point outside the regional raster has no elevation.
 4. Subtract the origin's absolute elevation $h_0$ and account for curvature using $z=(R+h)R/L-(R+h_0)$. At 80 km, a constant-height reference surface falls approximately 1.84 km below the tangent plane. The dynamics still use uniform vertical gravity. Reset the origin for long traverses.
+
+**Why cubic interpolation matters.** A low Sun makes small jumps in slope visible as straight brightness changes along DEM grid lines. The sampler prefilters elevations into spline coefficients so the surface passes through valid interior pixel centres and its slope changes continuously between them. The spline can overshoot nearby elevations at sharp ridges. Finer mesh spacing adds no new measurements.
+
+Each DEM caches coefficients for up to 64 blocks of 256 × 256 source pixels. The filter includes 24 extra pixels on each available side to keep block boundaries consistent as the rover moves. It fills holes with nearby valid values during filtering to protect the surrounding coefficients. In a cell with a missing corner, smooth weights blend toward regional relief at that corner.
+
+The Gazebo viewport, native cameras and photometric cameras share the resulting terrain geometry. Interpolation also affects lidar ranges, horizon angles and contact heights. Regenerate worlds and contact grids in a fresh output directory when comparing versions. The downloaded DEM files stay the same.
 
 ### How far should the DEM extend?
 
@@ -55,7 +63,7 @@ $$
 
 Each row of `horizon.csv` reports the highest sampled angle, its range and whether the requested radius is covered. This profile excludes synthetic rocks, the cleared launch pad and local shadows. The coarser rendered rings can miss a narrow ridge even when the horizon table resolves it.
 
-**Check convergence for the relevant Sun bearing.** At Mons Mouton, increasing the search radius from 80 to 150 km raised the estimated horizon in 17 of 720 directions. The largest increase was 0.330° at azimuth 292°, from −4.869° to −4.539°. The most distant sample won at that bearing, so the horizon could rise again beyond 150 km. A complete coverage flag only verifies the requested extent. The following check helps identify where the default radius affects a scenario.
+**Check convergence for the relevant Sun bearing.** At Mons Mouton, increasing the search radius from 80 to 150 km raised the estimated horizon in 17 of 720 directions. The largest increase was 0.329° at azimuth 292°, from −4.868° to −4.539°. The most distant sample won at that bearing, so the horizon could rise again beyond 150 km. A complete coverage flag only verifies the requested extent. The following check helps identify where the default radius affects a scenario.
 
 ```bash
 uv run --locked python - <<'PY'

@@ -1,5 +1,6 @@
 """Sensor conventions, grazing sunlight and an optional full rover site test."""
 
+import json
 import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -85,9 +86,10 @@ def test_mouton_rover(tmp_path, monkeypatch):
         soil="scm",
     )
     scene = Scene(cfg)
-    assert scene.dem.datum == pytest.approx(6417.530734, abs=1e-4)
+    assert scene.dem.datum == pytest.approx(6417.580375, abs=1e-4)
     assert scene.rover.aperture().sum() == 38484
     sdf = ET.parse(scene.build())
+    assert json.loads((tmp_path / "scene.json").read_text())["dem_interpolation"] == "cubic_bspline"
     assert sdf.findtext("world/gravity") == "0 0 -1.62"
     assert len(sdf.findall("world/model")) == len(scene.window.tiles) + 1
     assert not sdf.findall(".//collision[@name='regolith_collision']")

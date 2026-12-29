@@ -7,12 +7,13 @@ import math
 import os
 import shutil
 import tempfile
+from functools import lru_cache, partial
 from pathlib import Path
 from urllib.request import urlopen
 
 import numpy as np
 import tifffile
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import distance_transform_edt, map_coordinates, spline_filter
 
 R = 1_737_400.0
 BASE = (
@@ -92,11 +93,73 @@ def fine_site(x, y):
     return site if margins[site] > 5 else None
 
 
-def _sample(z, u, v):
-    coords = np.array([np.ravel(v), np.ravel(u)])
-    return map_coordinates(z, coords, order=1, mode="nearest", output=np.float64).reshape(
-        np.shape(u)
-    )
+# Each block has the same boundaries in source pixels for every call, independent
+# of the rover or mesh LOD. Cubic spline prefilter transients decay by 2-sqrt(3)
+# per pixel. A 24-pixel halo puts them below 1e-8 m at the block boundary.
+_BLOCK = 256
+_HALO = 24
+
+
+def _coefficients(source, fine, row, col):
+    values = source[
+        max(0, row - _HALO) : row + _BLOCK + _HALO,
+        max(0, col - _HALO) : col + _BLOCK + _HALO,
+    ]
+    valid = None
+    if fine:
+        # A single NaN or fill value would poison the recursive prefilter.
+        # Extend nearby heights into holes, then use the regional DEM there.
+        good = np.isfinite(values) & (np.abs(values) < 15000.0)
+        if not good.all():
+            if not good.any():
+                return None, None
+            nearest = distance_transform_edt(~good, return_distances=False, return_indices=True)
+            values = values[tuple(nearest)]
+            valid = good.astype(float)
+    return spline_filter(values, order=3, mode="mirror"), valid
+
+
+class _CubicGrid:
+    """Bounded cache of interpolating B-spline coefficients for a read-only DEM."""
+
+    def __init__(self, source, fine):
+        self.source = source
+        # Avoid prefiltering the full 7600² regional DEM (~441 MiB in float64).
+        self.block = lru_cache(maxsize=64)(partial(_coefficients, source, fine))
+
+    def __call__(self, u, v, fallback=None):
+        """Sample in-bounds coordinates, blending toward the regional DEM at voids."""
+        shape = u.shape
+        u, v = u.ravel(), v.ravel()
+        result = np.empty(u.size)
+        if not u.size:
+            return result.reshape(shape)
+        stride = math.ceil(self.source.shape[1] / _BLOCK)
+        ids = (v.astype(np.int32) // _BLOCK) * stride + u.astype(np.int32) // _BLOCK
+        if ids.min() == ids.max():
+            groups = (slice(None),)
+        else:
+            order = np.argsort(ids, kind="stable")
+            groups = np.split(order, np.flatnonzero(np.diff(ids[order])) + 1)
+        for group in groups:
+            first = 0 if isinstance(group, slice) else group[0]
+            row, col = divmod(int(ids[first]), stride)
+            row, col = row * _BLOCK, col * _BLOCK
+            coeff, valid = self.block(row, col)
+            if coeff is None:
+                result[group] = np.nan
+                continue
+            coords = np.array([v[group] - max(0, row - _HALO), u[group] - max(0, col - _HALO)])
+            values = map_coordinates(coeff, coords, order=3, mode="mirror", prefilter=False)
+            if valid is not None:
+                # C1 weights on each axis avoid introducing a new step at a void.
+                cell = np.floor(coords)
+                t = coords - cell
+                uv = cell + t * t * (3 - 2 * t)
+                support = map_coordinates(valid, uv, order=1, mode="mirror")
+                values = support * values + (1 - support) * fallback[group]
+            result[group] = values
+        return result.reshape(shape)
 
 
 class PolarDEM:
@@ -120,11 +183,28 @@ class PolarDEM:
                 raise ValueError("unexpected fine DEM dimensions")
         self.datum = float(self.absolute(x, y))
 
+    @property
+    def grid(self):
+        return self._regional.source
+
+    @grid.setter
+    def grid(self, source):
+        self._regional = _CubicGrid(source, fine=False)
+
+    @property
+    def detail(self):
+        return self._fine.source
+
+    @detail.setter
+    def detail(self, source):
+        self._fine = _CubicGrid(source, fine=True)
+
     def absolute(self, x, y):
+        x, y = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
         u, v = 3799.5 + x / 80.0, 3799.5 - y / 80.0
-        z = np.where(
-            (u >= 0) & (v >= 0) & (u <= 7599) & (v <= 7599), 0.5 * _sample(self.grid, u, v), np.nan
-        )
+        covered = (u >= 0) & (v >= 0) & (u <= 7599) & (v <= 7599)
+        z = np.full(x.shape, np.nan)
+        z[covered] = 0.5 * self._regional(u[covered], v[covered])
         if self.site:
             i, j, w, _ = FINE[self.site]
             u, v = (x - i) / 5 - 0.5, (j - y) / 5 - 0.5
@@ -132,7 +212,7 @@ class PolarDEM:
             mask = m > 0
             if np.any(mask):
                 t = np.minimum(m[mask] / 100.0, 1.0)
-                q = _sample(self.detail, u[mask], v[mask])
+                q = self._fine(u[mask], v[mask], fallback=z[mask])
                 valid = np.isfinite(q) & (np.abs(q) < 15000.0)
                 z[mask] += t * t * (3 - 2 * t) * np.where(valid, q - z[mask], 0.0)
         return z

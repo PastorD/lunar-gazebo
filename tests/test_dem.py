@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.ndimage import map_coordinates
 
 from lunar_sim import dem
 
@@ -65,22 +66,77 @@ def test_base_pixel_centres_scale_and_no_extrapolation(polar_grid):
     assert np.isnan(d.absolute(0.0, -304000.0))
 
 
+@pytest.mark.parametrize("fine", [False, True], ids=["80m", "5m"])
+def test_curved_relief_across_sample_and_block_boundaries(polar_grid, fine):
+    d = polar_grid
+    # A local quadratic in row + column has nonzero slopes and curvature
+    # in both directions. Its centre falls on a 256-pixel block corner.
+    if fine:
+        d.site = "04"
+        x0, y0, width, _ = dem.FINE[d.site]
+        step, centre = 5, 1536
+        x, y = x0 + (centre + 0.5) * step, y0 - (centre + 0.5) * step
+    else:
+        width, step, centre = 7600, 80, 3840
+        x, y = (centre - 3799.5) * step, (3799.5 - centre) * step
+    index = np.clip(np.arange(2 * width - 1) - 2 * centre, -32, 32)
+    line = 100 + (index + 1) ** 2
+    if fine:
+        d.detail = np.lib.stride_tricks.sliding_window_view(line.astype("f"), width)
+    else:
+        d.grid = np.lib.stride_tricks.sliding_window_view((2 * line).astype("<i2"), width)
+
+    # Bilinear reconstruction would recover the knots but miss the
+    # fractional heights and introduce a slope jump of 2 per pixel.
+    offsets = np.array([-1, -0.5, 0, 0.25, 1])
+    u, v = offsets, offsets[:, None]
+    np.testing.assert_allclose(
+        d.absolute(x + step * u, y - step * v), 100 + (u + v + 1) ** 2, atol=1e-6
+    )
+    eps = 1.0e-3
+    for dx, dy in [(step, 0), (0, -step)]:
+        z = [d.absolute(x + dx * t, y + dy * t) for t in (-eps, 0, eps)]
+        np.testing.assert_allclose(np.diff(z) / eps, [2 - eps, 2 + eps], atol=1e-5)
+
+
+def test_block_cache_matches_full_raster_spline():
+    # Irregular relief, reversed order, an incomplete edge block and samples
+    # either side of two block boundaries in the middle of the grid.
+    z = np.random.default_rng(42).integers(-10000, 10000, size=(550, 546), dtype=np.int16)
+    grid = dem._CubicGrid(z, fine=False)
+    u = np.array([544.75, 255.99, 512.01, 256, 511.99, 256.01, 0.0, 9.5])
+    v = np.array([12.1, 256.01, 511.99, 256, 512.01, 255.99, 0.0, 549])
+    expected = map_coordinates(z, [v, u], order=3, mode="mirror", output=np.float64)
+    np.testing.assert_allclose(grid(u, v), expected, atol=1e-8, rtol=0)
+    # A query restricted to a single block must select the same coefficients.
+    np.testing.assert_allclose(grid(u[1:2], v[1:2]), expected[1:2], atol=1e-8, rtol=0)
+
+
 def test_five_metre_sampling_blend_and_invalid_data(polar_grid):
     d = polar_grid
     x0, y0, width, _ = dem.FINE["04"]
-    cols = np.array([0, 50, 100, 101, 102, 103])
+    cols = np.array([0, 50, 100, 101, 102, 103, 104, 105, 106])
     x = x0 + (cols + 0.5) * 5
     y = np.full_like(x, y0 - 1002.5)
     base = d.absolute(x, y)
     values = np.arange(width, dtype=float)
     values[103] = np.nan
+    values[105] = -32768
     d.site = "04"
     d.detail = np.broadcast_to(values, (width, width))
     # First pixel has no fine contribution. At 250 m the weight is 1/2.
     # Well inside the patch, each five-metre shift advances one sample.
     z = d.absolute(x, y)
-    np.testing.assert_allclose(z[:4], [base[0], (base[1] + 50) / 2, 100, 101])
-    assert z[-1] == pytest.approx(base[-1])
+    np.testing.assert_allclose(z[:2], [base[0], (base[1] + 50) / 2])
+    # Neither a NaN nor a fill sentinel should contaminate valid neighbours.
+    np.testing.assert_allclose(z[[2, 3, 4, 6, 8]], [100, 101, 102, 104, 106])
+    np.testing.assert_allclose(z[[5, 7]], base[[5, 7]])
+    # Crossing into a void smoothly approaches the regional fallback.
+    near = x[5] - np.array([0.01, 0.001])
+    blended = d.absolute(near, y[5])
+    d.site = None
+    error = np.abs(blended - d.absolute(near, y[5]))
+    assert 0 < error[1] < error[0] / 50
 
 
 def test_lunar_curvature_in_local_frame(polar_grid):
@@ -142,9 +198,33 @@ def test_cached_lola_south_pole(monkeypatch):
     monkeypatch.setattr(dem, "urlopen", offline)
     d = dem.PolarDEM(*dem.SITES["pole"], Path(os.environ["LUNAR_DEM_CACHE"]))
     assert d.site == "04"
-    assert d.datum == pytest.approx(d.detail[199:201, 1799:1801].mean(dtype=float), abs=1e-6)
+
+    # Independent reference on small crops around the pole and the known
+    # skyline ridges. Each crop is well inside its raster's unblended area.
+    def reference(grid, u, v):
+        x0, y0 = int(np.mean(u)) - 32, int(np.mean(v)) - 32
+        return map_coordinates(
+            grid[y0 : y0 + 64, x0 : x0 + 64],
+            [np.atleast_1d(v) - y0, np.atleast_1d(u) - x0],
+            order=3,
+            output=np.float64,
+        )
+
+    datum = reference(d.detail, 1799.5, 199.5)[0]
+    assert d.datum == pytest.approx(datum, abs=1e-6)
     assert d(0.0, 0.0) == pytest.approx(0.0)
     elev, distance, covered = d.horizon([0, 90, 180, 270], 80000.0)
     assert covered.all()
-    np.testing.assert_allclose(elev, [4.44439, -1.67204, 1.95587, 10.93538], atol=1e-4)
-    np.testing.assert_allclose(distance, [170, 15480, 360, 175])
+    # Cubic reconstruction can move a peak to an adjacent range sample.
+    ridges = [(0, 1, 170), (1, 0, 15480), (0, -1, 360), (-1, 0, 175)]
+    for k, (dx, dy, peak) in enumerate(ridges):
+        r = peak + np.arange(-5, 6) * (40 if k == 1 else 5)
+        x, y = dem.project(-90, 0, r * dx, r * dy)
+        if k == 1:
+            h = 0.5 * reference(d.grid, 3799.5 + x / 80, 3799.5 - y / 80)
+        else:
+            h = reference(d.detail, 1799.5 + x / 5, 199.5 - y / 5)
+        z = (dem.R + h) * dem.R / np.hypot(dem.R, r) - (dem.R + datum)
+        angles = np.rad2deg(np.arctan2(z - 2, r))
+        assert elev[k] == pytest.approx(angles.max(), abs=1e-5)
+        assert distance[k] == r[angles.argmax()]

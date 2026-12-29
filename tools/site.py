@@ -80,7 +80,8 @@ def gallery(records):
 <figure><a id="open" href="images/mouton-hapke.png" title="Open full image"><img id="frame" width="896" height="504" src="images/mouton-hapke.png" alt="Simulated view of Mons Mouton"></a>
 <figcaption><small id="counter">01 / 08</small><h2 id="name" aria-live="polite">Mons Mouton</h2></figcaption></figure>
 <dl id="values"></dl></div><div class="locations" role="group" aria-label="Select a site">{buttons}</div></div>
-<details><summary>Reproduce this camera view</summary><pre><code id="command"></code></pre>
+<details><summary>Render this camera pose</summary><pre><code id="command"></code></pre>
+<p>These archived frames used bilinear DEM interpolation. The current simulator uses cubic interpolation, so slopes and shadows can differ. <a href="validation.html#reproduce-the-cover-image">Reproduce the original frames →</a></p>
 <p>Times divide a lunar day into 24 local hours. The season angle is 270°, southern summer. Heights use the 1,737,400 m lunar radius. <a href="terrain.html">How the terrain is built →</a></p></details>
 <section id="compare"><p class="eyebrow">02 &nbsp; / &nbsp; PHOTOMETRY</p><h2>One view, six reflectance laws</h2>
 <p>Drag the divider across Mons Mouton. The terrain, camera, solar disk samples and exposure stay fixed. Only the reflectance model changes.</p>

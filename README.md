@@ -4,7 +4,7 @@ Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocke
 
 ![Simulated left camera at Mons Mouton](docs/images/mouton-hapke.png)
 
-*Hapke at Mons Mouton with the Sun 5.51° above horizontal. Regional elevations come from LOLA. Individual nearby hazards are synthetic. [Reproduce this frame](docs/validation.md#reproduce-the-cover-image).*
+*Hapke at Mons Mouton with the Sun 5.51° above horizontal. This archived view uses bilinear sampling of LOLA elevations and synthetic nearby hazards. [Reproduce this frame](docs/validation.md#reproduce-the-cover-image).*
 
 [Live gallery and field guide](https://pastord.github.io/lunar-gazebo/) · [Interactive craters and rocks](https://pastord.github.io/lunar-gazebo/lab.html) · [ROS 2 commands](docs/ros2.md) · [Model benchmarks](docs/photometry.md#measured-shading-cost) · [Simulator comparison](docs/comparison.md) · [Terrain and DEMs](docs/terrain.md) · [Wheel–soil methods](docs/soil.md) · [Validation](docs/validation.md)
 
@@ -69,6 +69,7 @@ uv run --locked lunar run --headless --physics-only --soil bekker-wong --quality
 - Choose `--site mouton`, `pole`, `shackleton`, `connecting`, `gerlache`, `malapert`, `nobile` or `cabeus`. Custom coordinates cover 80.2°S to 90°S, east-positive longitude ±180°. Local axes are east, north and up. `--yaw` is in degrees counterclockwise from east.
 - `--hour 14 --season 270` selects afternoon in southern summer. Local noon is 12 on a 24-part lunar day. Season is solar longitude in degrees. The Sun is fixed during a run. The analytical model omits libration and UTC ephemerides. A dark scene can be correct. Inspect the ridge and Sun angles in `scene.json`.
 - `--radius-km 80` sets the regional radius, adjustable from 1 to 150 km. `horizon.csv` contains 720 DEM horizon samples from 2 m above the site. Check the coverage flags near raster edges. `--regional-only` omits the local adjusted grid.
+- Both the 80 m and 5 m DEMs use [cubic interpolation](docs/terrain.md#projection-interpolation-and-curvature) to keep slopes continuous across sample lines. Rebuild existing worlds to apply the change. You can reuse the downloaded DEMs.
 - `--quality fast`, `standard` and `fine` give 12.5, 6.25 and 2.5 cm inner mesh spacing. The finest detail is synthetic. `--seed 42` fixes features in world coordinates. A 2.4 m level launch area helps initialize the suspension. Use `--clear-radius 0` for untouched relief.
 - `--cameras left|stereo|all` selects one camera, the 40 cm stereo pair or both pairs. Choose `--width 320` for a smoke test. `--aa 2` traces four subpixels per pixel, and `--disc-samples 7` integrates seven solar directions per hit. These choices multiply CPU work.
 
@@ -126,7 +127,7 @@ The extra camera and lidar worker targets `--photo-hz 1` in simulation time and 
 
 ## Gallery and field guide
 
-[Explore eight south-polar sites](https://pastord.github.io/lunar-gazebo/) or [compare the six reflectance models](https://pastord.github.io/lunar-gazebo/#compare) at a fixed Mons Mouton pose. Each view includes camera parameters and a command to reproduce the frame.
+[Explore eight south-polar sites](https://pastord.github.io/lunar-gazebo/) or [compare the six reflectance models](https://pastord.github.io/lunar-gazebo/#compare) at a fixed Mons Mouton pose. Each archived view includes camera parameters and a command to render the same pose on the current terrain.
 
 [Generate a crater or rock](https://pastord.github.io/lunar-gazebo/lab.html) and inspect it in both native Gazebo and Hapke camera views. The [worked examples](docs/lab.md) include a reproducible command for each feature and comparisons with other lunar simulators and Apollo photography.
 

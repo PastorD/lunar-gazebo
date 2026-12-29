@@ -56,7 +56,7 @@ uv run --locked python -m tools.compare_soil output/reference \
   --out output/reference.json --map output/reference.png
 ```
 
-For fresh runs, [build the Jetty plugins](#using-the-gazebo-systems) first. The same [drive test](https://github.com/PastorD/lunar-gazebo/blob/a4eb4237cc6f9aaae61a85becfadd120771e77fb/tools/ci_smoke.py) runs in CI. It writes one directory per model. The analysis checks the configurations, DEM checksums, time coverage and six-wheel sample groups before comparing them.
+For fresh runs, [build the Jetty plugins](#using-the-gazebo-systems) first. The archived runs used bilinear DEM sampling. Current builds use [cubic interpolation](terrain.md#projection-interpolation-and-curvature), so local slopes and wheel paths can change even with identical DEM checksums and seeds. The same [drive test](https://github.com/PastorD/lunar-gazebo/blob/a4eb4237cc6f9aaae61a85becfadd120771e77fb/tools/ci_smoke.py) runs in CI. It writes one directory per model. The analysis checks the configurations, DEM checksums, time coverage and six-wheel sample groups before comparing them.
 
 ```bash
 uv run --locked python -m tools.ci_smoke drive

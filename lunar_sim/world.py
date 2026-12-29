@@ -214,6 +214,7 @@ class Scene:
         info = dict(
             config=vars(c),
             dem_sources=self.dem.sources,
+            dem_interpolation="cubic_bspline",
             site=self.dem.site,
             datum_m=self.dem.datum,
             ridge_deg=elev[0],
