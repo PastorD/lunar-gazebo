@@ -174,6 +174,8 @@ def plan(cfg, scene, out):
         "latitude": scene.cfg.lat,
         "longitude": scene.cfg.lon,
         "datum_m": scene.dem.datum,
+        "dem_product": scene.dem.product,
+        "dem_region": scene.dem.site,
         "dem_sha256": scene.dem.sources,
         "sun_elevation_deg": scene.sun.elevation_deg,
         "sun_azimuth_deg": scene.sun.azimuth_deg,

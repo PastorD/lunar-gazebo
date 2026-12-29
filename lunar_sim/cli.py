@@ -17,13 +17,13 @@ def parser():
     p.add_argument(
         "--out", type=Path, default=Path("output"), help="specific directory for this run"
     )
-    p.add_argument("--cache", type=Path, default=Config.cache, help="verified LOLA cache")
+    p.add_argument("--cache", type=Path, default=Config.cache, help="verified DEM cache")
     location = p.add_mutually_exclusive_group()
     location.add_argument("--site", choices=SITES, default="mouton", help="polar preset")
     location.add_argument(
         "--location", nargs=2, type=float, metavar=("LAT", "LON"), help="degrees, east positive"
     )
-    p.add_argument("--regional-only", action="store_true", help="skip adjusted 5 m grid")
+    p.add_argument("--regional-only", action="store_true", help="use the regional 80 m grid only, skipping PGDA 104")
     p.add_argument("--radius-km", type=float, default=80.0, help="regional terrain radius, 1–150")
     p.add_argument("--seed", type=int, default=42, help="procedural random seed")
     p.add_argument(

@@ -1,4 +1,4 @@
-"""LRO LOLA polar products. All geometry is in metres relative to the spawn site."""
+"""PGDA 104 shape-from-shading terrain with regional LRO LOLA coverage. All geometry is in metres relative to the spawn site."""
 
 from __future__ import annotations
 
@@ -7,13 +7,16 @@ import math
 import os
 import shutil
 import tempfile
+import zlib
 from functools import lru_cache, partial
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import numpy as np
-import tifffile
+from PIL import Image
 from scipy.ndimage import distance_transform_edt, map_coordinates, spline_filter
+
+from .sdem import FINE
 
 R = 1_737_400.0
 BASE = (
@@ -31,24 +34,52 @@ SITES = {
     "nobile": (-85.4381, 37.36667),
     "cabeus": (-86.9243, -71.5651),
 }
-# NASA PGDA product 78. Upper left corner (raster rows
-# run towards -Y), width in pixels and checksum of each original GeoTIFF.
-FINE = {
-    "01": (-19000, -4000, 3200, "3ba7b97cb00a2bcf21189c3aeb535f65afc21207154ab9f0d43c5bdc1f7e747e"),
-    "04": (-9000, 1000, 3200, "38ff70dbdf2f066c2cfa94a646c3a59d653ce7f6b4528b15fc1b43ee397ce758"),
-    "07": (22000, -12000, 3200, "38aaee10bb4da4d63e7427aa1ca25c79bdbc649d212079a04990e135462091f8"),
-    "11": (-45000, 23000, 3200, "58f3372c35bbd6baf38ffd5633c1c96b59bd89dbd252150581d12893a43136e5"),
-    "20": (65000, 126000, 3200, "e51451f3629ba7cd5cfc1b32c8c0ee3c5c454607488b00ea00cd06a9e301a892"),
-    "23": (
-        -11000,
-        132000,
-        4200,
-        "12d280a59cd7580415f6bada638d0abe025ce6727541fddf68d5dc371a6c94cf",
-    ),
-}
 
 
-def download(url, path, checksum):
+def _elevation_member(region, target):
+    """Fetch only one elevation file. Refuse unbounded multi-GB ZIP responses."""
+    start = region.offset
+    end = start + region.compressed_size - 1
+    request = Request(
+        region.url, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"}
+    )
+    with urlopen(request, timeout=180) as response:
+        if response.status != 206 or not response.headers.get("Content-Range", "").startswith(
+            f"bytes {start}-{end}/"
+        ):
+            raise OSError(
+                "Zenodo did not return the requested elevation range. "
+                "Cache the GLDELEV_005.tif member manually or use --regional-only."
+            )
+        decoder = zlib.decompressobj(-zlib.MAX_WBITS)
+        remaining = region.compressed_size
+        while remaining:
+            chunk = response.read(min(remaining, 1 << 20))
+            if not chunk:
+                raise OSError(f"Truncated elevation transfer from {region.url}")
+            remaining -= len(chunk)
+            decoded = decoder.decompress(chunk, region.nbytes + 1 - target.tell())
+            target.write(decoded)
+            if target.tell() > region.nbytes:
+                raise ValueError(f"Oversized elevation member in {region.archive}")
+        if not decoder.eof or decoder.unused_data or target.tell() != region.nbytes:
+            raise ValueError(f"Bad elevation stream in {region.archive}")
+
+
+def _read_sdem(path, region):
+    """Decode tiled floating-point GeoTIFFs with the libtiff floating-point predictor."""
+    with Image.open(path) as image:
+        if (
+            image.mode != "F"
+            or image.size != (region.width, region.height)
+            or image.tag_v2.get(33550) != (5, 5, 0)
+            or image.tag_v2.get(33922) != (0, 0, 0, region.west, region.north, 0)
+        ):
+            raise ValueError(f"Unexpected Product 104 grid or georeferencing in {path}")
+        return np.asarray(image)
+
+
+def download(url, path, checksum, *, region=None):
     """Validate cached and incoming data. A partial response cannot replace a grid."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,8 +93,11 @@ def download(url, path, checksum):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         tmp = Path(file.name)
         try:
-            with urlopen(url, timeout=120) as response:
-                shutil.copyfileobj(response, file, 1 << 20)
+            if region is None:
+                with urlopen(url, timeout=120) as response:
+                    shutil.copyfileobj(response, file, 1 << 20)
+            else:
+                _elevation_member(region, file)
             file.close()
             if digest(tmp) != checksum:
                 raise ValueError(f"Unexpected bytes for {url}, check data version or transfer")
@@ -86,9 +120,8 @@ def project(latitude, longitude, east=0.0, north=0.0):
 
 
 def fine_site(x, y):
-    margins = {
-        s: min(x - i, j - y, i + 5 * w - x, y - j + 5 * w) for s, (i, j, w, _) in FINE.items()
-    }
+    """Choose one region at spawn, preferring the largest interior margin in overlaps."""
+    margins = {s: region.margin(x, y) for s, region in FINE.items()}
     site = max(margins, key=margins.get)
     return site if margins[site] > 5 else None
 
@@ -169,18 +202,14 @@ class PolarDEM:
         base = download(BASE, Path(cache) / "ldem.img", BASE_SHA)
         self.grid = np.memmap(base, mode="r", dtype="<i2", shape=(7600, 7600))
         self.site = fine_site(x, y) if fine else None
+        self.product = "PGDA 104" if self.site else "LOLA 80 m"
         self.sources = {BASE: BASE_SHA}
         if self.site:
-            s = self.site
-            _, _, w, sha = FINE[s]
-            url = (
-                f"https://pgda.gsfc.nasa.gov/data/LOLA_5mpp/Site{s}/Site{s}_final_adj_5mpp_surf.tif"
-            )
-            path = download(url, Path(cache) / f"site{s}.tif", sha)
-            self.sources[url] = sha
-            self.detail = tifffile.memmap(path, mode="r")
-            if self.detail.shape != (w, w):
-                raise ValueError("unexpected fine DEM dimensions")
+            region = FINE[self.site]
+            name = f"{self.site}_GLDELEV_005.tif"
+            path = download(region.url, Path(cache) / name, region.sha256, region=region)
+            self.sources[f"{region.url}#{name}"] = region.sha256
+            self.detail = _read_sdem(path, region)
         self.datum = float(self.absolute(x, y))
 
     @property
@@ -206,9 +235,11 @@ class PolarDEM:
         z = np.full(x.shape, np.nan)
         z[covered] = 0.5 * self._regional(u[covered], v[covered])
         if self.site:
-            i, j, w, _ = FINE[self.site]
-            u, v = (x - i) / 5 - 0.5, (j - y) / 5 - 0.5
-            m = np.minimum(np.minimum(u, v), w - 1 - np.maximum(u, v))
+            region = FINE[self.site]
+            u, v = (x - region.west) / 5 - 0.5, (region.north - y) / 5 - 0.5
+            m = np.minimum(
+                np.minimum(u, v), np.minimum(region.width - 1 - u, region.height - 1 - v)
+            )
             mask = m > 0
             if np.any(mask):
                 t = np.minimum(m[mask] / 100.0, 1.0)

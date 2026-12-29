@@ -1,27 +1,29 @@
 # South-polar terrain and material calibration
 
-Start with a local east–north–up height function from the LOLA DEM. The regional ridges and their positions come from the selected site. The small craters, clasts and surface roughness form a seeded realization of plausible hazards. Their individual locations, ages and shapes are synthetic. Do not use a generated site as a hazard map for flight.
+Start with a local east–north–up height function from the lunar elevation grids. The regional ridges and their positions come from the selected site. The small craters, clasts and surface roughness form a seeded realization of plausible hazards. Their individual locations, ages and shapes are synthetic. Do not use a generated site as a hazard map for flight.
 
 [Try the crater and rock generators](lab.md). Change the geometry and illumination, then compare the results with Gazebo camera frames and Apollo photographs.
 
 ## Site selection and measured elevation
 
-The loader follows the [MoonFall polar map](https://github.com/PastorD/moonfall-drone-models/blob/d57265fd31329687578425bb28635d264e6365c2/web/site/polar.js). It reads the full [LOLA LDEM_80S_80M raster](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) and, when the origin falls inside a supported site, the site's adjusted 5 m surface from [NASA GSFC PGDA product 78](https://pgda.gsfc.nasa.gov/products/78). These are LRO Lunar Orbiter Laser Altimeter products. Source URLs and SHA-256 values for each run are recorded in `scene.json`. Files are verified before atomic placement in the cache. Use `--regional-only` for the regional product alone.
+[NASA Goddard PGDA Product 104](https://pgda.gsfc.nasa.gov/products/104) supplies the **5 m local elevation grid** for 13 south-polar regions. [Bertone et al. (2026)](https://doi.org/10.3847/PSJ/ae5b70) used brightness variations in LROC Narrow Angle Camera images taken under different lighting to refine the LOLA laser altimetry. This method, called shape-from-shading, can recover small craters and reduce visible track patterns where LOLA measurements are sparse. Permanently shadowed terrain lacks the direct illumination needed for this refinement. The 5 m pixel spacing alone does not establish accuracy.
 
-| Preset | Latitude ° | East longitude ° | Fine grid | Archived gallery height, m |
+The [80 m LOLA regional grid](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) supplies distant ridges and areas outside Product 104. Use `--regional-only` to skip local grids. For presets and custom `--location LAT LON` coordinates, the loader projects the origin into each [regional footprint](../lunar_sim/sdem.py) and selects the one with the largest interior margin, provided it exceeds 5 m. The outer 500 m of that grid blend smoothly into regional relief. The selection stays fixed for the drive, so start a new run at a different origin to load another region.
+
+| Preset | Latitude ° | East longitude ° | Grid at origin | Origin height, m |
 |---|---:|---:|---|---:|
-| `mouton` | −85.42088 | 31.6218 | 20 | 6417.53 |
-| `pole` | −90 | 0 | 04 | 1289.36 |
-| `shackleton` | −89.7668 | −171.87 | 04 | 769.68 |
-| `connecting` | −89.4632 | −137.49 | 01 | 1944.77 |
-| `gerlache` | −88.6834 | −67.9321 | 11 | 1793.74 |
-| `malapert` | −85.9948 | −0.23578 | 23 | 4783.79 |
-| `nobile` | −85.4381 | 37.36667 | Regional | 5945.00 |
-| `cabeus` | −86.9243 | −71.5651 | Regional | −2231.14 |
+| `mouton` | −85.42088 | 31.6218 | A310 · Leibnitz Beta Plateau | 6417.35 |
+| `pole` | −90 | 0 | Regional only | 1290.33 |
+| `shackleton` | −89.7668 | −171.87 | Regional only | 772.49 |
+| `connecting` | −89.4632 | −137.49 | A306 · Connecting Ridge | 1945.17 |
+| `gerlache` | −88.6834 | −67.9321 | A309 · de Gerlache Rim | 1793.99 |
+| `malapert` | −85.9948 | −0.23578 | A311 · Malapert Massif | 4783.12 |
+| `nobile` | −85.4381 | 37.36667 | A307 · Nobile Rim 1 | 5945.40 |
+| `cabeus` | −86.9243 | −71.5651 | Regional only | −2229.44 |
 
-The [archived gallery](validation.md#reproduce-the-cover-image) used bilinear interpolation. For the current cubic height above the 1,737,400 m reference radius, read `datum_m` in the generated `scene.json`. Displayed precision exceeds the accuracy of the terrain data.
+Heights are cubic samples above the 1,737,400 m reference radius. The displayed precision helps check reproduction and exceeds the accuracy of the elevation data. The `shackleton` preset lies outside Product 104. To sample **Peak Near Shackleton** (A308), use `--location -88.808537 124.684171`.
 
-Arbitrary locations can also select grid 07. The six local products in [dem.py](../lunar_sim/dem.py) are a subset of PGDA. The loader chooses the best available interior margin at startup, with a smooth transition to the regional grid over the outer 500 m. A long drive across a site boundary falls back to the regional grid. Restart at a new origin to switch sites.
+The [archived Mons Mouton experiments](validation.md#sensors-at-mons-mouton) used Product 78 site 20. The loader ignores old Product 78 files and reuses the 80 m grid. Regenerate worlds, contact grids and trajectories in a fresh output directory to apply the new elevations.
 
 ### Reproduce a site and inspect its coverage
 
@@ -32,9 +34,11 @@ uv run --locked lunar snapshot --location -89.4632 -137.49 --radius-km 150 \
   --quality standard --width 640 --cameras left --out output/ridge
 ```
 
-The first command uses the Mons Mouton gallery pose. Open `scene.json` in the output directory first. Check `site`, `datum_m`, `dem_sources`, `dem_interpolation`, `horizon_coverage`, `ridge_range_m` and `sun_disc_fraction`. These identify the source grid, reference height and whether terrain blocks the Sun from a nominal position 2 m above the site. Use `--cache DIR` to share terrain downloads across experiments. The default cache is `~/.cache/lunar-gazebo`. Each cached file is rechecked against its expected SHA-256 before use. A failed transfer leaves the prior file untouched. For field use, run a small snapshot at each required site before going offline.
+The first command uses the Mons Mouton gallery pose. In `scene.json`, check `dem_product`, `site`, `datum_m`, `dem_sources` and `dem_interpolation` for the source, region, reference height, file checksums and sampling method. Check `horizon_coverage`, `ridge_range_m` and `sun_disc_fraction` for visibility from 2 m above the site.
 
-The regional raster is 7,600 × 7,600 little-endian 16-bit integers scaled by 0.5 m. The 5 m products are memory-mapped floating-point GeoTIFFs. The cache holds the complete regional grid and the local grids that have been used.
+The regional raster is 7,600 × 7,600 little-endian 16-bit integers scaled by 0.5 m. For the 5 m surface, the loader uses HTTP byte ranges to fetch just the elevation GeoTIFF from a regional ZIP in the [Zenodo archive](https://doi.org/10.5281/zenodo.17954508). For example, a 16.6 MB transfer supplies the 32-bit floating-point heights in `A310_GLDELEV_005.tif`.
+
+Use `--cache DIR` to share terrain downloads. The default cache is `~/.cache/lunar-gazebo`. The loader checks SHA-256 for the extracted GeoTIFF and the regional grid before use. A failed transfer leaves the prior file untouched. If a network proxy blocks range requests, place the original elevation GeoTIFF in the cache under its published filename. Run a small snapshot at each required site before going offline.
 
 ### Projection, interpolation and curvature
 
@@ -49,7 +53,7 @@ Use planetocentric latitude from −90° to −80.2° and longitude from −180�
 
 Each DEM caches coefficients for up to 64 blocks of 256 × 256 source pixels. The filter includes 24 extra pixels on each available side to keep block boundaries consistent as the rover moves. It fills holes with nearby valid values during filtering to protect the surrounding coefficients. In a cell with a missing corner, smooth weights blend toward regional relief at that corner.
 
-The Gazebo viewport, native cameras and photometric cameras share the resulting terrain geometry. Interpolation also affects lidar ranges, horizon angles and contact heights. Regenerate worlds and contact grids in a fresh output directory when comparing versions. The downloaded DEM files stay the same.
+The Gazebo viewport, native cameras and photometric cameras share the resulting terrain geometry. Interpolation also affects lidar ranges, horizon angles and contact heights. The trajectory collector uses the same elevation source for path planning, sensor replay and the report hillshade.
 
 ### How far should the DEM extend?
 

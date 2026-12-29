@@ -4,7 +4,12 @@ This independent simulator generates a generic six-wheel rover from primitive sh
 
 The polar sites and projection follow the data conventions of [MoonFall drone models](https://github.com/PastorD/moonfall-drone-models/tree/d57265fd31329687578425bb28635d264e6365c2). The projection, DEM loader and sensor pipeline are implemented here. The simulator does not redistribute upstream vehicle assets.
 
-Lunar elevations are derived from NASA LRO/LOLA products distributed by the PDS Geosciences Node and NASA Goddard's Planetary Geodesy Data Archive. The gallery uses this elevation data with procedural geometry, materials and computed photometry. [Terrain sources and image comparison](docs/terrain.md) credit the ISRO Chandrayaan-3 Pragyan reference frames, which remain external. No agency endorsement is implied.
+Local elevations come from [NASA Goddard PGDA Product 104](https://pgda.gsfc.nasa.gov/products/104). The simulator resamples these shape-from-shading elevations in a local coordinate frame, blends their margins with regional relief and adds synthetic hazards. Please credit the authors and data when using these products.
+
+- S. Bertone, T. E. McKenna, M. K. Barker, E. Mazarico, R. A. Beyer and N. Petro (2026), [Enhanced Topography Models for Selected Lunar South Pole Regions with Shape-from-Shading](https://doi.org/10.3847/PSJ/ae5b70), *The Planetary Science Journal* 7, 118.
+- Bertone et al. (2025), [archived geospatial products](https://doi.org/10.5281/zenodo.17954508), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The [PDS Geosciences Node](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) distributes the regional NASA LRO/LOLA grid. The archived Mons Mouton sensor and soil experiments used the [PGDA Product 78](https://pgda.gsfc.nasa.gov/products/78) fine grid. [Terrain sources and image comparison](docs/terrain.md) credit the ISRO Chandrayaan-3 Pragyan reference frames, which remain external. No agency endorsement is implied.
 
 Model references and third-party software terms are listed in the [simulator comparison](docs/comparison.md), [photometry](docs/photometry.md) and [soil](docs/soil.md) notes. No distribution license has been selected for this simulator.
 

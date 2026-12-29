@@ -73,7 +73,7 @@ def test_partial_disk_above_horizon():
 )
 def test_mouton_rover(tmp_path, monkeypatch):
     def offline(*args, **kwargs):
-        pytest.fail("place ldem.img and site20.tif in LUNAR_DEM_CACHE")
+        pytest.fail("place ldem.img and A310_GLDELEV_005.tif in LUNAR_DEM_CACHE")
 
     monkeypatch.setattr(dem, "urlopen", offline)
     cfg = Config(
@@ -86,10 +86,14 @@ def test_mouton_rover(tmp_path, monkeypatch):
         soil="scm",
     )
     scene = Scene(cfg)
-    assert scene.dem.datum == pytest.approx(6417.580375, abs=1e-4)
+    assert scene.dem.datum == pytest.approx(6417.352343, abs=1e-4)
     assert scene.rover.aperture().sum() == 38484
     sdf = ET.parse(scene.build())
-    assert json.loads((tmp_path / "scene.json").read_text())["dem_interpolation"] == "cubic_bspline"
+    metadata = json.loads((tmp_path / "scene.json").read_text())
+    assert metadata["dem_interpolation"] == "cubic_bspline"
+    assert metadata["site"] == "A310"
+    assert metadata["dem_product"] == "PGDA 104"
+    assert metadata["dem_sources"] == scene.dem.sources
     assert sdf.findtext("world/gravity") == "0 0 -1.62"
     assert scene.loose_rocks
     names = [m.get("name") for m in sdf.findall("world/model")]

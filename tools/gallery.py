@@ -67,6 +67,7 @@ def render(site, cache, target):
             azimuth=round(meta["sun"]["azimuth_deg"], 6),
             datum=round(meta["datum_m"], 1),
             grid=meta["site"],
+            dem_product=meta["dem_product"],
             radius_km=cfg.radius_km,
         )
 

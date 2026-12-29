@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageStat
 
-from lunar_sim.dem import SITES
+from lunar_sim.dem import SITES, fine_site, project
 from lunar_sim.photometry import MODELS
 from tools.feature import CASES
 from tools.site import GUIDES, build
@@ -51,6 +51,9 @@ def test_field_guide(tmp_path):
     assert {r["site"] for r in records} == set(SITES)
     assert set(records[0]["models"]) == set(MODELS)
     for record in records:
+        grid = fine_site(*project(*SITES[record["site"]]))
+        assert record["grid"] == grid
+        assert record["dem_product"] == ("PGDA 104" if grid else "LOLA 80 m")
         for model in record["models"]:
             with Image.open(tmp_path / "images" / f"{record['site']}-{model}.png") as im:
                 assert im.size == (896, 504)

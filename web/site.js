@@ -14,7 +14,7 @@ if (get('sites')) {
     buttons.forEach((b,i) => b.setAttribute('aria-pressed',String(i===index)));
     const values = [['LATITUDE',location(s.lat)+' S'],['LONGITUDE',location(s.lon)+(s.lon < 0 ? ' W' : ' E')],
       ['HEIGHT',s.datum.toLocaleString('en-US')+' m'],['SOLAR HOUR',s.hour+':00'],['SUN ELEV.',s.elevation.toFixed(2)+'°'],
-      ['DEM',s.grid ? '5 m · '+s.grid : '80 m']];
+      ['DEM',s.grid ? '5 m · '+s.grid : '80 m · LOLA']];
     get('values').replaceChildren();
     for (const [k,v] of values) {
       const field = document.createElement('div');

@@ -11,7 +11,8 @@ from lunar_sim.world import Config, Scene
 
 
 def compare(out):
-    config = json.loads((out / "scene.json").read_text())["config"]
+    metadata = json.loads((out / "scene.json").read_text())
+    config = metadata["config"]
     for key in ("out", "cache"):
         config[key] = Path(config[key])
     record = np.load(out / "os1_gazebo.npz")
@@ -19,6 +20,10 @@ def compare(out):
     # activation and retirement radii that were still moving at the scan.
     config["stream_rocks"] = False
     scene = Scene(Config(**config))
+    if metadata.get("dem_sources") != scene.dem.sources:
+        raise ValueError(
+            "DEM sources differ from the recording. Capture a new scan before comparing."
+        )
     head = record["world_from_head"]
     base = record.get("world_from_base", head)
     scene.update(*base[:2, 3], export=False)

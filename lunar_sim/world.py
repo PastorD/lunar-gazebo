@@ -366,6 +366,7 @@ class Scene:
         self.visibility = float(solar_visibility(self.sun.elevation_deg, elev[0]))
         info = dict(
             config=vars(c),
+            dem_product=self.dem.product,
             dem_sources=self.dem.sources,
             dem_interpolation="cubic_bspline",
             site=self.dem.site,

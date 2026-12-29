@@ -51,7 +51,7 @@ def _map(scene, meta, paths):
     svg = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-            f'viewBox="-62 -10 {w + 78} {h + 68}" role="img" aria-label="All traverses on LOLA hillshade, north up" '
+            f'viewBox="-62 -10 {w + 78} {h + 68}" role="img" aria-label="All traverses on DEM hillshade, north up" '
             'font-family="monospace" font-size="18" fill="#bbc9d4">'
         ),
         '<rect x="-100" y="-50" width="1300" height="1180" fill="#101a22"/>',

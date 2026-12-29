@@ -1,4 +1,4 @@
-"""LOLA geometry and I/O checks. Set LUNAR_DEM_CACHE for the cached pole test."""
+"""South polar geometry and I/O. Set LUNAR_DEM_CACHE for real SDEM and LOLA checks."""
 
 import hashlib
 import io
@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 from scipy.ndimage import map_coordinates
 
 from lunar_sim import dem
@@ -28,18 +29,27 @@ def test_south_polar_projection_and_orientation():
 
 
 def test_fine_site_coverage():
+    assert set(dem.FINE) == {f"A3{i:02d}" for i in range(13)}
+    for code, region in dem.FINE.items():
+        centre = region.west + 2.5 * region.width, region.north - 2.5 * region.height
+        assert dem.fine_site(*centre) == code
     for name, site in (
-        ("pole", "04"),
-        ("mouton", "20"),
-        ("connecting", "01"),
-        ("gerlache", "11"),
-        ("malapert", "23"),
+        ("pole", None),
+        ("shackleton", None),
+        ("mouton", "A310"),
+        ("connecting", "A306"),
+        ("gerlache", "A309"),
+        ("malapert", "A311"),
+        ("nobile", "A307"),
         ("cabeus", None),
     ):
         assert dem.fine_site(*dem.project(*dem.SITES[name])) == site
-    x0, y0, _, _ = dem.FINE["20"]
-    assert dem.fine_site(x0 + 5, y0 - 20) is None
-    assert dem.fine_site(x0 + 6, y0 - 20) == "20"
+    region = dem.FINE["A310"]
+    assert dem.fine_site(region.west + 5, region.north - 20) is None
+    assert dem.fine_site(region.west + 6, region.north - 20) == "A310"
+    # Nobile and Mons Mouton overlap. Prefer the grid farther from its edge.
+    assert dem.fine_site(75000, 115000) == "A310"
+    assert dem.fine_site(80000, 115000) == "A307"
 
 
 @pytest.fixture
@@ -72,8 +82,9 @@ def test_curved_relief_across_sample_and_block_boundaries(polar_grid, fine):
     # A local quadratic in row + column has nonzero slopes and curvature
     # in both directions. Its centre falls on a 256-pixel block corner.
     if fine:
-        d.site = "04"
-        x0, y0, width, _ = dem.FINE[d.site]
+        d.site = "A310"
+        region = dem.FINE[d.site]
+        x0, y0, width = region.west, region.north, region.width
         step, centre = 5, 1536
         x, y = x0 + (centre + 0.5) * step, y0 - (centre + 0.5) * step
     else:
@@ -114,7 +125,8 @@ def test_block_cache_matches_full_raster_spline():
 
 def test_five_metre_sampling_blend_and_invalid_data(polar_grid):
     d = polar_grid
-    x0, y0, width, _ = dem.FINE["04"]
+    region = dem.FINE["A310"]
+    x0, y0, width = region.west, region.north, region.width
     cols = np.array([0, 50, 100, 101, 102, 103, 104, 105, 106])
     x = x0 + (cols + 0.5) * 5
     y = np.full_like(x, y0 - 1002.5)
@@ -122,8 +134,8 @@ def test_five_metre_sampling_blend_and_invalid_data(polar_grid):
     values = np.arange(width, dtype=float)
     values[103] = np.nan
     values[105] = -32768
-    d.site = "04"
-    d.detail = np.broadcast_to(values, (width, width))
+    d.site = "A310"
+    d.detail = np.broadcast_to(values, (region.height, width))
     # First pixel has no fine contribution. At 250 m the weight is 1/2.
     # Well inside the patch, each five-metre shift advances one sample.
     z = d.absolute(x, y)
@@ -153,7 +165,7 @@ def test_lunar_curvature_in_local_frame(polar_grid):
 def test_horizon_azimuth_near_and_distant_ridges_and_partial_coverage():
     class Ridges(dem.PolarDEM):
         def __init__(self):
-            self.site = "04"
+            self.site = "A310"
 
         def __call__(self, x, y):
             east, north = x - 20, y - 45
@@ -188,42 +200,78 @@ def test_checked_download_atomic_replacement_and_cache_hit(tmp_path, monkeypatch
     assert dem.download(url, path, checksum) == path
 
 
-@pytest.mark.skipif(
-    not os.getenv("LUNAR_DEM_CACHE"), reason="requires cached ldem.img and site04.tif"
-)
-def test_cached_lola_south_pole(monkeypatch):
+@pytest.fixture
+def offline_cache(monkeypatch):
+    if not os.getenv("LUNAR_DEM_CACHE"):
+        pytest.skip("set LUNAR_DEM_CACHE for local Product 104 and regional data")
+
     def offline(*args, **kwargs):
-        pytest.fail("LUNAR_DEM_CACHE requires intact ldem.img and site04.tif")
+        pytest.fail("place ldem.img and A310_GLDELEV_005.tif in LUNAR_DEM_CACHE")
 
     monkeypatch.setattr(dem, "urlopen", offline)
-    d = dem.PolarDEM(*dem.SITES["pole"], Path(os.environ["LUNAR_DEM_CACHE"]))
-    assert d.site == "04"
+    return Path(os.environ["LUNAR_DEM_CACHE"])
 
-    # Independent reference on small crops around the pole and the known
-    # skyline ridges. Each crop is well inside its raster's unblended area.
-    def reference(grid, u, v):
-        x0, y0 = int(np.mean(u)) - 32, int(np.mean(v)) - 32
-        return map_coordinates(
-            grid[y0 : y0 + 64, x0 : x0 + 64],
-            [np.atleast_1d(v) - y0, np.atleast_1d(u) - x0],
-            order=3,
-            output=np.float64,
-        )
 
-    datum = reference(d.detail, 1799.5, 199.5)[0]
+def reference(grid, u, v):
+    """Independent cubic interpolation on a crop away from blending zones."""
+    x0, y0 = int(np.mean(u)) - 32, int(np.mean(v)) - 32
+    return map_coordinates(
+        grid[y0 : y0 + 64, x0 : x0 + 64],
+        [np.atleast_1d(v) - y0, np.atleast_1d(u) - x0],
+        order=3,
+        output=np.float64,
+    )
+
+
+def test_regional_only(offline_cache):
+    # The exact pole had a Product 78 patch, but is outside Product 104.
+    for site, fine in (("pole", True), ("mouton", False)):
+        d = dem.PolarDEM(*dem.SITES[site], offline_cache, fine=fine)
+        assert d.site is None
+        assert d.product == "LOLA 80 m"
+        assert d.sources == {dem.BASE: dem.BASE_SHA}
+        x, y = dem.project(*dem.SITES[site])
+        h = 0.5 * reference(d.grid, 3799.5 + x / 80, 3799.5 - y / 80)
+        assert d.datum == pytest.approx(h[0], abs=1e-6)
+
+
+def test_cached_mouton_sdem(offline_cache):
+    lat, lon = dem.SITES["mouton"]
+    d = dem.PolarDEM(lat, lon, offline_cache)
+    assert d.site == "A310"
+    region = dem.FINE["A310"]
+    assert d.sources == {
+        dem.BASE: dem.BASE_SHA,
+        f"{region.url}#A310_GLDELEV_005.tif": region.sha256,
+    }
+    # Read the original compressed raster and derive its grid from GeoTIFF
+    # tags independently of the loader's extent table and source blocks.
+    with Image.open(offline_cache / "A310_GLDELEV_005.tif") as im:
+        west, north = im.tag_v2[33922][3:5]
+        dx, dy = im.tag_v2[33550][:2]
+        # South polar stereographic, central meridian 0°, spherical Moon.
+        assert im.tag_v2[34736] == (-90, 0, 1, 0, 0, dem.R, dem.R, 0)
+        detail = np.array(im)
+    assert (west, north, dx, dy) == (65000, 126000, 5, 5)
+
+    def sdem(x, y):
+        return reference(detail, (x - west) / dx - 0.5, (north - y) / dy - 0.5)
+
+    datum = sdem(*dem.project(lat, lon))[0]
     assert d.datum == pytest.approx(datum, abs=1e-6)
     assert d(0.0, 0.0) == pytest.approx(0.0)
-    elev, distance, covered = d.horizon([0, 90, 180, 270], 80000.0)
+    # Three nearby crests inside Product 104 and one distant regional ridge.
+    azimuths = [0, 90, 180, 240]
+    elev, distance, covered = d.horizon(azimuths, 80000.0)
     assert covered.all()
-    # Cubic reconstruction can move a peak to an adjacent range sample.
-    ridges = [(0, 1, 170), (1, 0, 15480), (0, -1, 360), (-1, 0, 175)]
-    for k, (dx, dy, peak) in enumerate(ridges):
-        r = peak + np.arange(-5, 6) * (40 if k == 1 else 5)
-        x, y = dem.project(-90, 0, r * dx, r * dy)
-        if k == 1:
+    for k, peak in enumerate([210, 40, 1655, 66320]):
+        az = np.deg2rad(azimuths[k])
+        r = peak + np.arange(-5, 6) * (40 if peak > 6000 else 5)
+        x, y = dem.project(lat, lon, r * np.sin(az), r * np.cos(az))
+        if peak > 6000:
             h = 0.5 * reference(d.grid, 3799.5 + x / 80, 3799.5 - y / 80)
         else:
-            h = reference(d.detail, 1799.5 + x / 5, 199.5 - y / 5)
+            h = sdem(x, y)
         z = (dem.R + h) * dem.R / np.hypot(dem.R, r) - (dem.R + datum)
         angles = np.rad2deg(np.arctan2(z - 2, r))
         assert elev[k] == pytest.approx(angles.max(), abs=1e-5)

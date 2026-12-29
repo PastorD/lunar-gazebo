@@ -15,6 +15,7 @@ from lunar_sim.collect import Campaign, run
 
 class Grid:
     datum, sources = 0, {"test": "test"}
+    product, site = "PGDA 104", "A310"
 
     def __init__(self, *args):
         pass
@@ -44,7 +45,8 @@ def test_collect(tmp_path, monkeypatch):
     plan = collect(plan_only=True)
     assert plan["recordings"] == 0 and plan["total_planned_m"] == pytest.approx(4)
     assert not list(out.glob("route_*"))
-    assert "LOLA hillshade" in (out / "report.html").read_text()
+    assert "DEM hillshade" in (out / "report.html").read_text()
+    assert (plan["dem_product"], plan["dem_region"]) == ("PGDA 104", "A310")
     with pytest.raises(FileExistsError):
         collect()
     with pytest.raises(ValueError, match="unchanged"):

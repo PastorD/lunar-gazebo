@@ -52,7 +52,7 @@ def page(title, body, active=""):
 <link rel="stylesheet" href="style.css"></head><body>
 <header><div class="wrap"><a class="brand" href="index.html"><svg viewBox="0 0 42 42" width="36" height="36" aria-hidden="true"><circle cx="21" cy="21" r="19" fill="none" stroke="#f0bd76" stroke-width="1.6"/><path d="M3 27 16 15 23 22 28 18 39 27 35 33 29 38 21 40 14 39 8 34Z" fill="#f0bd76"/><circle cx="26" cy="10" r="3" fill="#fff"/></svg>Lunar Gazebo</a><nav>{nav}</nav></div></header>
 <main class="wrap">{body}</main>
-<footer class="wrap">Lunar Gazebo &nbsp; / &nbsp; Simulated imagery · NASA LRO/LOLA elevations · Synthetic local hazards <a href="#top">Back to top ↑</a></footer>
+<footer class="wrap">Lunar Gazebo &nbsp; / &nbsp; Simulated imagery · NASA LRO terrain · Synthetic local hazards <a href="#top">Back to top ↑</a></footer>
 <script src="site.js" defer></script></body></html>"""
 
 
@@ -75,13 +75,13 @@ def gallery(records):
         for key, (name, desc) in GUIDES.items()
     )
     return f"""<div class="intro"><p class="eyebrow">01 &nbsp; / &nbsp; SITE GALLERY</p><h1>At the lunar south pole</h1>
-<p>Explore eight simulated left-camera views. Each uses measured elevations, synthetic rocks and craters, and the same Hapke exposure.</p></div>
+<p>Explore eight simulated left-camera views at the same Hapke exposure. Five sites use <a href="terrain.html#site-selection-and-measured-elevation">PGDA Product 104</a> for local relief. The others use the regional LOLA grid.</p></div>
 <div class="gallery"><div class="view">
 <figure><a id="open" href="images/mouton-hapke.png" title="Open full image"><img id="frame" width="896" height="504" src="images/mouton-hapke.png" alt="Simulated view of Mons Mouton"></a>
 <figcaption><small id="counter">01 / 08</small><h2 id="name" aria-live="polite">Mons Mouton</h2></figcaption></figure>
 <dl id="values"></dl></div><div class="locations" role="group" aria-label="Select a site">{buttons}</div></div>
 <details><summary>Render this camera pose</summary><pre><code id="command"></code></pre>
-<p>These archived frames used bilinear DEM interpolation. The current simulator uses cubic interpolation, so slopes and shadows can differ. <a href="validation.html#reproduce-the-cover-image">Reproduce the original frames →</a></p>
+<p>The images combine cubic elevation sampling with synthetic nearby rocks and craters. <a href="validation.html#reproduce-the-cover-image">Reproduce the gallery →</a></p>
 <p>Times divide a lunar day into 24 local hours. The season angle is 270°, southern summer. Heights use the 1,737,400 m lunar radius. <a href="terrain.html">How the terrain is built →</a></p></details>
 <section id="compare"><p class="eyebrow">02 &nbsp; / &nbsp; PHOTOMETRY</p><h2>One view, six reflectance laws</h2>
 <p>Drag the divider across Mons Mouton. The terrain, camera, solar disk samples and exposure stay fixed. Only the reflectance model changes.</p>

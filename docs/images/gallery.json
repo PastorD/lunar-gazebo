@@ -19,8 +19,9 @@
     ],
     "elevation": 5.505339,
     "azimuth": 329.858639,
-    "datum": 6417.5,
-    "grid": "20",
+    "datum": 6417.4,
+    "grid": "A310",
+    "dem_product": "PGDA 104",
     "radius_km": 80.0
   },
   {
@@ -38,8 +39,9 @@
     ],
     "elevation": 1.541987,
     "azimuth": 269.993722,
-    "datum": 769.7,
-    "grid": "04",
+    "datum": 772.5,
+    "grid": null,
+    "dem_product": "LOLA 80 m",
     "radius_km": 80.0
   },
   {
@@ -57,8 +59,9 @@
     ],
     "elevation": 5.5472,
     "azimuth": 0.0,
-    "datum": 4783.8,
-    "grid": "23",
+    "datum": 4783.1,
+    "grid": "A311",
+    "dem_product": "PGDA 104",
     "radius_km": 80.0
   },
   {
@@ -76,8 +79,9 @@
     ],
     "elevation": 1.542,
     "azimuth": 90.0,
-    "datum": 1289.4,
-    "grid": "04",
+    "datum": 1290.3,
+    "grid": null,
+    "dem_product": "LOLA 80 m",
     "radius_km": 80.0
   },
   {
@@ -95,8 +99,9 @@
     ],
     "elevation": 2.006864,
     "azimuth": 329.991684,
-    "datum": 1944.8,
-    "grid": "01",
+    "datum": 1945.2,
+    "grid": "A306",
+    "dem_product": "PGDA 104",
     "radius_km": 80.0
   },
   {
@@ -114,8 +119,9 @@
     ],
     "elevation": 1.541593,
     "azimuth": 90.035439,
-    "datum": 1793.7,
-    "grid": "11",
+    "datum": 1794.0,
+    "grid": "A309",
+    "dem_product": "PGDA 104",
     "radius_km": 80.0
   },
   {
@@ -133,8 +139,9 @@
     ],
     "elevation": 4.204757,
     "azimuth": 329.922703,
-    "datum": -2231.1,
+    "datum": -2229.4,
     "grid": null,
+    "dem_product": "LOLA 80 m",
     "radius_km": 80.0
   },
   {
@@ -152,8 +159,9 @@
     ],
     "elevation": 1.537114,
     "azimuth": 90.122674,
-    "datum": 5945.0,
-    "grid": null,
+    "datum": 5945.4,
+    "grid": "A307",
+    "dem_product": "PGDA 104",
     "radius_km": 80.0
   }
 ]

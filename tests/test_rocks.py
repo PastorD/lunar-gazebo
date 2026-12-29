@@ -16,7 +16,11 @@ from tools.rock_contact import drop_world, field
 
 @pytest.fixture
 def make_scene(tmp_path, monkeypatch):
-    monkeypatch.setattr("lunar_sim.world.PolarDEM", lambda *_: lambda x, y: 0.0)
+    def flat(x, y):
+        return 0.0
+
+    flat.sources = {"test": "flat"}
+    monkeypatch.setattr("lunar_sim.world.PolarDEM", lambda *_: flat)
 
     def create(**kwargs):
         return field(Scene(Config(out=tmp_path, quality="fast", sensors=False, **kwargs)))
@@ -155,7 +159,8 @@ def test_os1_recast_restores_displaced_stone(make_scene, tmp_path, monkeypatch):
     after, _ = sensor.scan(head)
     assert before[64, 0] - after[64, 0] > 0.15
 
-    (tmp_path / "scene.json").write_text(json.dumps({"config": vars(scene.cfg)}, default=str))
+    meta = {"config": vars(scene.cfg), "dem_sources": scene.dem.sources}
+    (tmp_path / "scene.json").write_text(json.dumps(meta, default=str))
     np.savez(
         tmp_path / "os1_gazebo.npz",
         world_from_head=head,
@@ -170,3 +175,7 @@ def test_os1_recast_restores_displaced_stone(make_scene, tmp_path, monkeypatch):
     compare_os1.compare(tmp_path)
     with np.load(tmp_path / "os1_residuals.npz") as result:
         np.testing.assert_allclose(result["reference_m"], after, equal_nan=True)
+    meta["dem_sources"] = {"test": "older"}
+    (tmp_path / "scene.json").write_text(json.dumps(meta, default=str))
+    with pytest.raises(ValueError, match="DEM sources differ"):
+        compare_os1.compare(tmp_path)

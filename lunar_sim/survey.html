@@ -32,7 +32,7 @@ footer{padding-top:13px;margin-top:22px;border-top:1px solid var(--line)}.n{font
 <div class="stats" id="stats"></div>
 <div class="columns">
 <figure>
-<div class="toolbar"><h2>LOLA hillshade</h2><div class="actions"><label><input id="show" type="checkbox"> Hazards</label><button id="all">All routes</button></div></div>
+<div class="toolbar"><h2>DEM hillshade</h2><div class="actions"><label><input id="show" type="checkbox"> Hazards</label><button id="all">All routes</button></div></div>
 $map
 <figcaption>Local east and north in metres. A dot marks the start and an arrow marks the goal. Select a line or a row to isolate a traverse. Hazard rings mark craters and dots mark rocks, enlarged where needed for readability.</figcaption>
 </figure>
@@ -44,7 +44,7 @@ $map
 </aside>
 </div>
 <footer><h2>Collection method</h2><p id="method"></p>
-<p>The hillshade shows measured elevations with northwest lighting. The planner and camera also use synthetic craters, rocks and roughness. The clearance check accounts for a 1.94 m rover radius and requires another 0.15 m beyond the nominal edge of every rock at least 0.25 m across and crater at least 2.5 m across. Reported clearances deduct half the sample spacing (up to 1.25 cm) as a safety margin.</p>
+<p>The hillshade shows DEM elevations with northwest lighting. The planner and camera also use synthetic craters, rocks and roughness. The clearance check accounts for a 1.94 m rover radius and requires another 0.15 m beyond the nominal edge of every rock at least 0.25 m across and crater at least 2.5 m across. Reported clearances deduct half the sample spacing (up to 1.25 cm) as a safety margin.</p>
 <p id="source"></p></footer>
 </main>
 <script>
@@ -59,7 +59,7 @@ el('subtitle').textContent=(fixed?cfg.min_distance_m:cfg.min_distance_m+'–'+cf
 el('stats').innerHTML=[[val(m.total_planned_m),'Planned distance'],[val(m.total_straight_m),'Direct distance'],['+'+val(Math.max(0,m.total_planned_m-m.total_straight_m)),'Avoidance detours'],[m.recordings?val(m.total_recorded_m):'—','Recorded odometry, XY']].map(([v,k])=>'<div><div class="value">'+v+'</div><div class="label">'+k+'</div></div>').join('');
 el('bagCount').textContent=m.recordings+' MCAP bags';
 el('method').textContent='The planner sampled '+m.attempts+' random pairs, accepting '+routes.length+'. Seed '+cfg.waypoint_seed+' controls sampling and seed '+cfg.terrain_seed+' controls the surface. The slope limit is '+cfg.max_slope_deg+'° on the smoothed centreline. '+(m.recordings?'The bags replay a terrain-following six-wheel model at up to '+cfg.speed_mps+' m/s. Motion, joints and ideal IMU run at '+cfg.motion_hz+' Hz, the '+cfg.width+' × '+Math.round(cfg.width*9/16)+' '+cfg.photometry+' camera at '+cfg.camera_hz+' Hz and the masked 128 × '+cfg.lidar_columns+' OS1 at '+cfg.lidar_hz+' Hz. The replay omits wheel slip, soil forces and loose-rock impacts.':'Only the paths were generated.');
-el('source').textContent='NASA LRO/LOLA · '+(Object.keys(m.dem_sha256).length>1?'5 m adjusted and 80 m regional grids':'80 m regional grid')+' · Cubic interpolation · Origin '+Math.abs(m.latitude).toFixed(5)+'° S, '+Math.abs(m.longitude).toFixed(5)+'° '+(m.longitude<0?'W':'E')+' · Elevation datum '+fmt(m.datum_m)+' m';
+el('source').textContent='NASA · '+(m.dem_region?m.dem_product+' '+m.dem_region+' · 5 m shape-from-shading (Bertone et al., doi.org/10.3847/PSJ/ae5b70) and 80 m regional LOLA':'80 m regional LOLA')+' · Cubic interpolation · Origin '+Math.abs(m.latitude).toFixed(5)+'° S, '+Math.abs(m.longitude).toFixed(5)+'° '+(m.longitude<0?'W':'E')+' · Elevation datum '+fmt(m.datum_m)+' m';
 const tracks=Array.from(document.querySelectorAll('.track')),btns=[],num=i=>String(i).padStart(2,'0');
 const row=(a,b)=>'<div class="pair"><span class="label">'+a+'</span><span class="n">'+b+'</span></div>';
 const min=k=>{let v=routes.map(r=>r[k]).filter(x=>x!=null);return v.length?Math.min(...v):null};

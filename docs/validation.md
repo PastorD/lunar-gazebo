@@ -4,7 +4,7 @@ These runs used the built-in six-wheel rocker–bogie rover at Mons Mouton, with
 
 ## Reproduce the cover image
 
-The [Mons Mouton view](images/mouton-hapke.png), gallery and recorded sensor and mobility runs used [bilinear DEM sampling](https://github.com/PastorD/lunar-gazebo/tree/cec93d008a67f617b4ad6b66517fe58a16c2303c). Use that revision to reproduce the archived frames. On current builds the commands below use the same poses with [cubic interpolation](terrain.md#projection-interpolation-and-curvature). Changes in slope can shift shadows, ranges and wheel paths.
+The [Mons Mouton view](images/mouton-hapke.png) uses [PGDA Product 104, region A310](terrain.md#site-selection-and-measured-elevation) and [cubic interpolation](terrain.md#projection-interpolation-and-curvature). The first command renders this frame. The second regenerates all gallery sites.
 
 ```bash
 uv run --locked lunar snapshot --site mouton --quality fine --width 896 \
@@ -15,16 +15,23 @@ uv run --locked python -m tools.gallery --out output/gallery
 
 The left camera looks east with 10° downward pitch. The [gallery script](../tools/gallery.py) records the view, illumination, seed and DEM source grid of each scene in `gallery.json`. All images use the initial head pose before suspension settling. Regional elevations are measured. Individual nearby rocks and small craters are synthetic.
 
-At Mons Mouton the Sun is 5.505° above horizontal at azimuth 329.86° for this exposure. Both samplers gave complete 80 km horizon coverage. The ridge toward the Sun remained 115 m away. Compare these values with the generated `scene.json`.
+At Mons Mouton the Sun is 5.505° above horizontal at azimuth 329.86° for this exposure. All three runs had complete 80 km horizon coverage. Compare `datum_m`, `ridge_deg` and `ridge_range_m` in the generated `scene.json` with the last row. The ridge is the highest point in angular elevation toward the Sun from 2 m above the site.
 
-| DEM sampling | Origin height, m | Ridge angle toward the Sun |
-|---|---:|---:|
-| Bilinear, archived gallery | 6,417.531 | 0.838° |
-| Cubic, current build | 6,417.580 | 0.813° |
+| Elevation source and sampling | Origin height, m | Ridge angle | Ridge range, m |
+|---|---:|---:|---:|
+| [Product 78, bilinear](https://github.com/PastorD/lunar-gazebo/tree/cec93d008a67f617b4ad6b66517fe58a16c2303c) | 6,417.531 | 0.838° | 115 |
+| [Product 78, cubic](https://github.com/PastorD/lunar-gazebo/tree/bf91fb2cd3cf962e525df15aff187410066048f0) | 6,417.580 | 0.813° | 115 |
+| Product 104, cubic | 6,417.352 | 1.093° | 110 |
+
+### Replaying the same camera path
+
+For a separate A/B check, we held the 107.65 m horizontal path and timestamps of the first Mons Mouton traverse fixed. The original [collector settings](https://github.com/PastorD/lunar-gazebo/blob/bf91fb2cd3cf962e525df15aff187410066048f0/configs/trajectories.toml) use terrain seed 18, waypoint seed 42, solar hour 14 and season 270°. The original cubic Product 78 renderer reproduced the recorded 111 left-camera images exactly.
+
+At the 2,214 recorded horizontal positions, Product 104 minus Product 78 elevations ranged from −0.782 to +0.814 m relative to the same lunar radius. The mean absolute change was 0.383 m. Refitting the suspension to Product 104 changes the camera height and attitude. The peak smoothed route slope changed from 13.79° to 13.16° and the path still passed the rock and crater checks. These are differences between reconstructions. They do not measure error against ground truth.
 
 ## Sensors at Mons Mouton
 
-Run each experiment in a fresh output directory. Both use a three-sample solar disk and the Hapke reflectance model. The first uses NumPy for I/F, and the second exercises the OpenGL compute path. The choice of photometry backend leaves the native Gazebo cameras and lidar unchanged.
+The sensor and streaming measurements below used the [bilinear Product 78 build](https://github.com/PastorD/lunar-gazebo/tree/cec93d008a67f617b4ad6b66517fe58a16c2303c). Run each experiment in a fresh directory for Product 104. Changes in slope can shift shadows, ranges and wheel paths. Both sensor runs use a three-sample solar disk and the Hapke reflectance model. The first uses NumPy for I/F, and the second exercises the OpenGL compute path. The choice of photometry backend leaves the native Gazebo cameras and lidar unchanged.
 
 ```bash
 uv run --locked lunar run --headless --site mouton --quality standard --soil scm \
