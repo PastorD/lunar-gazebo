@@ -82,7 +82,7 @@ PY
 
 ## Terrain generation and streaming
 
-During `lunar run`, the simulator pauses at a window transition, submits a batch of new static models, removes superseded models, refreshes the contact raster where used and resumes. The ray tracer rebuilds its acceleration structure on the next exposure. Active tiles stay bounded. Generated mesh files remain in the output directory so backtracking and inspection are possible. Regenerate in a fresh directory when changing the site or seed.
+During `lunar run`, the simulator pauses at a window transition, adds terrain tiles and individual rocks, removes superseded models, refreshes the contact raster where used and resumes. The ray tracer rebuilds the terrain on the next exposure and updates moving rock meshes separately. Active tiles stay bounded. Generated mesh files remain in the output directory so backtracking and inspection are possible. Regenerate in a fresh directory when changing the site or seed.
 
 ### Rolling mesh
 
@@ -111,8 +111,8 @@ The square rings are fixed to an integer grid. Each inner extent snaps to the ne
 
 A coarse cell adjacent to finer terrain gains an extra vertex at each finer edge sample. Triangles connect these samples to the coarse cell centre. This works even when two different resolutions meet one edge. Coordinates, tile-edge normals and regolith UVs match across these boundaries. Edge normals use a common 12.5 cm central difference baseline. The tile name includes which edges have extra subdivisions. Cache meshes only for a particular site, seed, set of LODs and generator version.
 
-* Exact geometry returns after a round trip. Feature locations use signed world cell indices, a seed and separate random streams for crater centres, loose rocks and ejecta. Changing LOD samples the same field. Discrete switching may still change a far silhouette, triangle height or visible rock count.
-* A rock belongs to the half-open rectangle containing its centre. It intersects the rendered triangle at that point. The placement query includes a 2 m halo when rejecting overlapping candidates. A polygonal rock can extend over a tile edge.
+* Generated terrain returns after a round trip. Feature locations use signed world cell indices, a seed and separate random streams for crater centres, loose rocks and ejecta. Changing LOD samples the same field. Discrete switching may still change a far silhouette, triangle height or visible rock count.
+* A rock originates in the half-open rectangle containing its initial centre. The placement query includes a 2 m halo when rejecting overlapping candidates. A polygonal rock can extend over a tile edge. The example above exports static specimens. Use `Scene.update` to generate [individual movable rocks](#rock-contact-and-motion) and retain their displacement.
 * With `clear_radius=2.4`, the spawn area uses the DEM height at the origin, excludes rocks and blends smoothly to untouched topography at 4.8 m. Set this parameter to zero for an unmodified launch point. The pad is an artificial convenience for initialization.
 * To isolate measured relief, set `crater_density=0, rock_density=0, roughness=0, clear_radius=0`. Use a smaller `max_crater` for a finer source DTM if it already resolves metre-scale depressions. Additive synthetic relief can double-count a depression that is just visible in the DEM.
 
@@ -147,9 +147,24 @@ The sparse background uses the Surveyor VI fit from [NASA SLS-SPEC-159 Rev I, Ta
 | Location | Uniform azimuth and radial probability density proportional to $u^{-2}$ between 1 and 4 radii, giving areal density proportional to $u^{-3}$ |
 | Diameter | Truncated cumulative exponent −3.2 and upper limit $\min(2,0.17D u^{-0.6})$ metres |
 | Shape | Subdivided superellipsoid with eight randomized fracture planes, coherent surface chips, aspect ratio and burial |
-| Exposure | Height above ground drawn from $0.46\pm0.18$ diameters, clipped to 0.19–0.89, with another 0.22 diameters buried |
+| Height | Draw $0.46\pm0.18$ diameters, clip to 0.19–0.89, then add a 0.22-diameter base. Only fixed rocks have this base buried. |
 
 The coefficients, radial extent and age dependence are tunable approximations. The large-boulder NAC measurements do not directly measure centimetre-scale fragments in south-polar regolith. `rock_density` scales both populations. Inspect `surface.rocks(x0, y0, x1, y1)` to retrieve each rock's source crater ID or `None` for the background. At the origin, the 128 m square using seed 42 and a 2.4 m pad contains 3,400 rocks ≥10 cm before LOD culling. Of these, 399 are synthetic ejecta.
+
+### Rock contact and motion
+
+Both the background and crater ejecta use the same size rule. The 25 cm transition is an engineering choice for a rover with 52 cm wheels. It does not predict whether a particular lunar rock is anchored.
+
+| Generated diameter | Placement | Gazebo contact |
+|---|---|---|
+| Below 25 cm | A separate `loose_<seed>` model sits on the surface. Its initial height clears the sampled terrain by 0.5 mm. | Free rigid body under lunar gravity. It can slide, tip and roll on contact. |
+| 25 cm and larger | The base extends about 22% of a diameter below the terrain at the centre. | Static collision mesh shared with the visible boulder, grouped by tile. |
+
+For a loose rock, the generator checks the bottom of the collision shape and lower visual vertices against nearby terrain triangles, including adjacent tiles. The fitted box spans 85% of each horizontal extent and the full height of the visual mesh. A wheel can graze an outer chip before meeting the box. A box can also contact the wheel in a chipped recess. This approximation keeps dynamic contact inexpensive.
+
+Mass equals closed mesh volume times an assumed density of 2,750 kg/m³. The inertia tensor uses a uniform box with that mass. The friction coefficient is 0.85. Rocks contact an undeformed support surface in [all three soil modes](soil.md#filtering-rock-and-regolith-contact). They do not dig ruts or fragment.
+
+`lunar build` exports all visible loose rocks as independent bodies. During `lunar run`, Gazebo activates rocks within 6 m, checks the neighbourhood after 2 m of rover displacement and retains active rocks out to 8 m. This overlap avoids repeated activation near a boundary. Farther loose stones share static mesh batches until the rover approaches. The simulator retains each moved rock's last observed position and orientation in memory for the session. A reactivated stone starts from rest. The extra ray cameras and OS1 recast use the reported poses of moving rocks. See the [wheel drop test](validation.md#rock-contact-test) for a reproducible check.
 
 ### Rock geometry and level of detail
 
@@ -162,19 +177,19 @@ The clast generator subdivides a 20-face icosahedron. Each subdivision splits ev
 | 12.5 cm, fast inner ring | 320 | 320 | 1,280 |
 | 25 cm or coarser | 320 | 320 | 320 |
 
-The triangle counts apply after culling. Each tile drops rocks smaller than the larger of 7 cm and 0.8 times its grid interval. For example, the standard outer ring contains rocks at least 40 cm across. Both physical collisions and optical intersections use the retained mesh. For studies of small obstacles near the wheels, prefer fine mode and inspect the culling limits.
+The triangle counts apply after culling. Each tile drops rocks smaller than the larger of 7 cm and 0.8 times its grid interval. For example, the standard outer ring contains rocks at least 40 cm across. Embedded rocks and isolated static specimens use the local pitch in the table. Loose bodies use a constant visual pitch of 6.25 cm in fast and standard modes, or 2.5 cm in fine mode. This preserves their shape as tile resolution changes. For studies of small obstacles near the wheels, prefer fine mode and inspect the culling limits.
 
 Each clast is normalized against its highest-resolution shape. Coarser levels retain a subset of those same vertices. The clast's base follows the rendered ground triangle at its centre, including transition cells, so the absolute vertical position may still shift when the ground mesh changes. Cylindrical UVs are split at the wrap seam and at the poles. Area-weighted geometric normals are shared across duplicates to avoid a visible seam under grazing illumination.
 
-**Measured at Mons Mouton.** The 128 m square centred on the start, using seed 42 and a 2.4 m cleared radius, produced the following rock meshes. The previous triangle counts use the earlier 80/320-face rule on the same retained rocks.
+**Measured at Mons Mouton.** The 128 m square centred on the start, using seed 42 and a 2.4 m cleared radius, produced the following rock meshes. The active column counts the subset of loose rocks initially within 6 m during a live run.
 
-| Quality | Rocks | Previous triangles | Current triangles | Ratio |
-|---|---:|---:|---:|---:|
-| Fast | 230 | 32,560 | 77,440 | 2.38× |
-| Standard | 680 | 92,320 | 265,600 | 2.88× |
-| Fine | 680 | 92,320 | 374,080 | 4.05× |
+| Quality | Fixed | Loose | Active at launch | Fixed triangles | Loose visual triangles |
+|---|---:|---:|---:|---:|---:|
+| Fast | 54 | 176 | 14 | 21,120 | 61,120 |
+| Standard | 139 | 541 | 34 | 87,680 | 191,360 |
+| Fine | 139 | 541 | 34 | 99,200 | 765,440 |
 
-The counts describe rock geometry alone. The trade-off includes larger OBJ files, more collision triangles and a larger ray-tracing acceleration structure. The automated terrain tests check closed surfaces after UV welding, consistent normals, nondegenerate UVs, per-level triangle counts, retained vertices and exact reproduction after a rolling-window round trip.
+The trade-off includes larger OBJ files and a larger ray-tracing acceleration structure. The automated terrain tests check closed surfaces after UV welding, consistent normals, nondegenerate UVs, per-level triangle counts, placement on slopes and persistence of displaced stones across window changes.
 
 ## Surface appearance and checks against real images
 

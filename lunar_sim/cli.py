@@ -133,6 +133,7 @@ def main():
         cameras=CAMERAS[: {"left": 1, "stereo": 2, "all": 4}[a.cameras]],
         sensors=not a.physics_only,
         fine=not a.regional_only,
+        stream_rocks=a.action == "run",
     )
     s = Scene(cfg)
     print(

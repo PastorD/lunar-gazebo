@@ -70,7 +70,8 @@ uv run --locked lunar run --headless --physics-only --soil bekker-wong --quality
 - `--hour 14 --season 270` selects afternoon in southern summer. Local noon is 12 on a 24-part lunar day. Season is solar longitude in degrees. The Sun is fixed during a run. The analytical model omits libration and UTC ephemerides. A dark scene can be correct. Inspect the ridge and Sun angles in `scene.json`.
 - `--radius-km 80` sets the regional radius, adjustable from 1 to 150 km. `horizon.csv` contains 720 DEM horizon samples from 2 m above the site. Check the coverage flags near raster edges. `--regional-only` omits the local adjusted grid.
 - Both the 80 m and 5 m DEMs use [cubic interpolation](docs/terrain.md#projection-interpolation-and-curvature) to keep slopes continuous across sample lines. Rebuild existing worlds to apply the change. You can reuse the downloaded DEMs.
-- `--quality fast`, `standard` and `fine` give 12.5, 6.25 and 2.5 cm inner mesh spacing. The finest detail is synthetic. `--seed 42` fixes features in world coordinates. A 2.4 m level launch area helps initialize the suspension. Use `--clear-radius 0` for untouched relief.
+- `--quality fast`, `standard` and `fine` give 12.5, 6.25 and 2.5 cm inner mesh spacing. The finest detail is synthetic. `--seed 42` fixes the initial feature locations. A 2.4 m level launch area helps initialize the suspension. Use `--clear-radius 0` for untouched relief.
+- [Rock collisions](docs/terrain.md#rock-contact-and-motion) work in every soil mode. Wheels can push or tip loose rocks under 25 cm across. Larger rocks stay embedded. Live runs activate individual bodies near the rover. Rebuild existing worlds to use the new collision geometry.
 - `--cameras left|stereo|all` selects one camera, the 40 cm stereo pair or both pairs. Choose `--width 320` for a smoke test. `--aa 2` traces four subpixels per pixel, and `--disc-samples 7` integrates seven solar directions per hit. These choices multiply CPU work.
 
 ### CPU and GPU photometry
@@ -144,4 +145,4 @@ Open [the local gallery](http://127.0.0.1:8000/) or open `build/site/index.html`
 
 ## Scope
 
-This is a research simulator. Measured relief underlies synthetic hazards. The soil coefficients and optical presets are starting estimates. SCM leaves persistent depressions in the contact model and CSV output. The visual mesh stays undeformed. The optional ray tracer sees terrain and rocks, excluding rover occlusion and other dynamic objects. The OS1 profile models geometric returns and a mast aperture. It omits device-specific beam calibration and packet timing. See [data and attribution](NOTICE.md).
+This is a research simulator. Measured relief underlies synthetic hazards. The soil coefficients and optical presets are starting estimates. SCM leaves persistent depressions in the contact model and CSV output. The visual mesh stays undeformed. The optional ray tracer sees terrain, fixed boulders and moving rocks. It excludes the rover and unrelated moving objects. The OS1 profile models geometric returns and a mast aperture. It omits device-specific beam calibration and packet timing. See [data and attribution](NOTICE.md).

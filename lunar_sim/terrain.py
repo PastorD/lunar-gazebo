@@ -614,28 +614,100 @@ class Tile:
         )
 
     @cached_property
-    def _rock_mesh(self):
-        vertices, faces, uv, groups = [], [], [], []
-        offset = 0
+    def rocks(self):
         cutoff = max(0.07, self.level.step * 0.8)
-        for x, y, d, k, source in self.terrain._rock_candidates(*self.bounds, cutoff):
-            v, f, u, g = _boulder(Rock(x, y, self._ground(x, y), d, k, source), self.level.step)
-            groups.append(g + offset)
-            vertices.append(v)
-            faces.append(f + offset)
-            uv.append(u)
-            offset += len(v)
-        if not vertices:
-            return Mesh(np.empty((0, 3)), np.empty((0, 3), dtype=np.int32), np.empty((0, 2)))
-        return Mesh(
-            np.vstack(vertices),
-            np.vstack(faces),
-            np.vstack(uv),
-            normal_groups=np.concatenate(groups),
+        return tuple(
+            Rock(x, y, self._ground(x, y), d, k, source)
+            for x, y, d, k, source in self.terrain._rock_candidates(*self.bounds, cutoff)
         )
 
+    @cached_property
+    def _rock_mesh(self):
+        return merge_rocks(_boulder(r, self.level.step) for r in self.rocks)
+
     def rock_mesh(self):
+        """Embedded clasts for standalone feature rendering without rigid bodies."""
         return self._rock_mesh
+
+    @cached_property
+    def fixed_mesh(self):
+        return merge_rocks(
+            _boulder(r, self.level.step) for r in self.rocks if r.diameter >= FIXED_DIAMETER
+        )
+
+
+FIXED_DIAMETER = 0.25
+ROCK_DENSITY = 2750.0  # kg/m³
+
+
+def merge_rocks(parts):
+    """Batch clasts without welding UVs or normals between different stones."""
+    vertices, faces, uv, groups = [], [], [], []
+    offset = 0
+    for v, f, u, g in parts:
+        groups.append(g + offset)
+        vertices.append(v)
+        faces.append(f + offset)
+        uv.append(u)
+        offset += len(v)
+    if not vertices:
+        return Mesh(np.empty((0, 3)), np.empty((0, 3), dtype=np.int32), np.empty((0, 2)))
+    return Mesh(
+        np.vstack(vertices),
+        np.vstack(faces),
+        np.vstack(uv),
+        normal_groups=np.concatenate(groups),
+    )
+
+
+def placed_mesh(mesh, pose):
+    vertices = mesh.vertices @ pose[:3, :3].T + pose[:3, 3]
+    return vertices, mesh.faces, mesh.uv, mesh.normal_groups
+
+
+@dataclass
+class LooseRock:
+    rock: Rock
+    mesh: Mesh
+    pose: np.ndarray
+    mass: float
+    size: np.ndarray
+
+    @classmethod
+    def on_surface(cls, rock, tile, window, previous_pose=None):
+        # Remove the embedding offset. Keep body geometry independent of tile
+        # resolution, including across changes of ownership at a seam.
+        v, f, uv, groups = _boulder(rock, min(0.0625, window.levels[0].step))
+        center = 0.5 * (v.min(axis=0) + v.max(axis=0))
+        v -= center
+        # Fit a flat-bottomed solid to the chipped clast. A simple primitive
+        # avoids triangle/triangle contact on moving bodies in DART.
+        size = np.ptp(v, axis=0) * [0.85, 0.85, 1.0]
+        a, b, c = v[f].transpose(1, 0, 2)
+        volume = abs(np.einsum("ij,ij->", a, np.cross(b, c))) / 6
+        mesh = Mesh(v, f, uv, normal_groups=groups)
+        if previous_pose is not None:
+            return cls(rock, mesh, previous_pose.copy(), ROCK_DENSITY * volume, size)
+        pose = np.eye(4)
+        pose[:2, 3] = center[:2]
+        x0, y0, x1, y1 = tile.bounds
+
+        def clearance(point):
+            dx, dy, dz = point
+            x, y = center[0] + dx, center[1] + dy
+            if x0 <= x < x1 and y0 <= y < y1:
+                return tile._ground(x, y) - dz
+            for other in window.tiles.values():
+                l, b, r, t = other.bounds
+                if l <= x < r and b <= y < t:
+                    return other._ground(x, y) - dz
+            return rock.z - dz
+
+        # On inclined facets the highest corner of the footprint controls the
+        # spawn height. Check both the collider and the lower visual vertices.
+        feet = [size * (i, j, -0.5) for i in (-0.5, 0, 0.5) for j in (-0.5, 0, 0.5)]
+        pose[2, 3] = max(max(map(clearance, feet)), max(map(clearance, v[v[:, 2] <= 0]))) + 0.0005
+        return cls(rock, mesh, pose, ROCK_DENSITY * volume, size)
 
 
 def _side_seams(tile, neighbors):

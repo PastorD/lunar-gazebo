@@ -305,6 +305,15 @@ class Rover:
         )
         ET.SubElement(rocker, "telemetry").text = str(out / "rocker.csv")
         if soil != "rigid":
+            # Use full collision extension blocks so URDF conversion retains
+            # the bitmask alongside the wheel friction parameters.
+            for link in root.findall("link[collision]"):
+                name = link.get("name")
+                params = root.find(f"gazebo[@reference='{name}']")
+                if params is None:
+                    params = ET.SubElement(root, "gazebo", reference=name)
+                surface = ET.SubElement(ET.SubElement(params, "collision"), "surface")
+                tag(ET.SubElement(surface, "contact"), "collide_bitmask", 1)
             sys = ET.SubElement(
                 plugins, "plugin", filename="libLunarSoil.so", name="lunar::SoilSystem"
             )

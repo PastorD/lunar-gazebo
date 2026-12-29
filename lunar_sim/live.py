@@ -101,9 +101,10 @@ class Bridge:
         if len(poses) == 2:
             base = matrix(poses["rover"])
             head = base @ matrix(poses["head_pitch_link"])
-            self.latest = (msg.header, base, head)
+            rocks = {p.name: matrix(p) for p in msg.pose if p.name.startswith("loose_")}
+            self.latest = (msg.header, base, head, rocks)
             stamp = msg.header.stamp
-            self.history.append((stamp.sec + stamp.nsec * 1.0e-9, head, base))
+            self.history.append((stamp.sec + stamp.nsec * 1.0e-9, head, base, rocks))
 
     def on_scan(self, msg):
         try:
@@ -125,11 +126,11 @@ class Bridge:
             raise RuntimeError("Gazebo rejected or timed out on " + name)
 
     def refresh(self, x, y):
-        w = self.scene.window
-        if not w.needs_update(x, y):
+        if not self.scene.needs_update(x, y):
             return
         # The old window still surrounds the robot. Pause at the boundary, create
         # the new tiles before unloading old ones and resume only on success.
+        rolling = self.scene.window.needs_update(x, y)
         self.request("control", WorldControl(pause=True))
         added, removed = self.scene.update(x, y)
         batch = EntityFactory_V()
@@ -137,20 +138,24 @@ class Bridge:
             root = ET.Element("sdf", version="1.12")
             root.append(model)
             batch.data.add(sdf=ET.tostring(root, encoding="unicode"))
-        self.request("create_multiple/blocking", batch)
+        if added:
+            self.request("create_multiple/blocking", batch)
         for name in removed:
             self.request("remove/blocking", Entity(name=name, type=Entity.MODEL))
-        self.rolling += 1
-        self.ray = None
+        if rolling:
+            self.rolling += 1
+        if added or removed:
+            self.ray = None
         self.request("control", WorldControl(pause=False))
         print(
             f"Rolled to {x:.1f}, {y:.1f} m. Loaded {len(added)}, removed {len(removed)}.",
             flush=True,
         )
 
-    def render(self, ray, header, head, samples):
+    def render(self, ray, header, head, rocks, samples):
         # Use the same frozen scene and pose for the photometry and geometric lidar.
         # This worker holds its own reference to the old meshes if the rover rolls.
+        ray.update_rocks(rocks)
         ranges, xyz = ray.scan(head)
         msg = point_message(xyz, header)
         msg.header.ClearField("data")
@@ -209,7 +214,8 @@ class Bridge:
         if self.scan is not None and self.history:
             r, xyz, t = self.scan
             # Jetty LaserScan.world_pose can be parent-relative. Match simulation timestamps.
-            time_s, head, base = min(list(self.history), key=lambda q: abs(q[0] - t))
+            time_s, head, base, rocks = min(list(self.history), key=lambda q: abs(q[0] - t))
+            rocks = self.scene.observed_rock_poses(rocks)
             np.savez_compressed(
                 out / "os1_gazebo.npz",
                 ranges_m=r,
@@ -219,6 +225,8 @@ class Bridge:
                 pose_stamp=time_s,
                 world_from_head=head,
                 world_from_base=base,
+                rock_names=np.asarray(list(rocks), dtype=str),
+                rock_poses=np.asarray(list(rocks.values())).reshape(-1, 4, 4),
             )
             results["lidar_stamp_s"] = t
             results["pose_time_error_s"] = abs(time_s - t)
@@ -249,7 +257,7 @@ class Bridge:
             if self.latest is None:
                 time.sleep(0.02)
                 continue
-            header, base, head = self.latest
+            header, base, head, rocks = self.latest
             t = header.stamp.sec + 1.0e-9 * header.stamp.nsec
             if t == last:
                 time.sleep(0.005)
@@ -260,6 +268,7 @@ class Bridge:
             last = t
             self.log.write(f"{t},{x},{y},{z},{self.rolling}\n")
             previous = self.ray
+            self.scene.sync_rock_poses(rocks)
             self.refresh(x, y)
             if previous is not None and previous is not self.ray:
                 pool.submit(previous.close)
@@ -267,7 +276,7 @@ class Bridge:
                 if self.ray is None:
                     self.ray = RaySensors(self.scene)
                 # Back pressure drops obsolete poses instead of queuing unbounded images.
-                rendering = pool.submit(self.render, self.ray, header, head, samples)
+                rendering = pool.submit(self.render, self.ray, header, head, rocks, samples)
                 last_render = t
             if until and t >= until:
                 # The last exposure can be expensive. Stop motion before draining the worker.

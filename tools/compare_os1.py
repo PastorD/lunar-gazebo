@@ -15,11 +15,17 @@ def compare(out):
     for key in ("out", "cache"):
         config[key] = Path(config[key])
     record = np.load(out / "os1_gazebo.npz")
+    # Instantiate all stones for a single recast, including any between the
+    # activation and retirement radii that were still moving at the scan.
+    config["stream_rocks"] = False
     scene = Scene(Config(**config))
     head = record["world_from_head"]
     base = record.get("world_from_base", head)
     scene.update(*base[:2, 3], export=False)
-    reference, _ = RaySensors(scene).scan(head)
+    sensors = RaySensors(scene)
+    if "rock_names" in record:
+        sensors.update_rocks(dict(zip(record["rock_names"], record["rock_poses"], strict=True)))
+    reference, _ = sensors.scan(head)
     actual = record["ranges_m"]
     clear = scene.rover.aperture()
     if actual.shape != reference.shape or np.isfinite(actual[~clear]).any():

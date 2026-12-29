@@ -6,12 +6,23 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 from .dem import SITES, PolarDEM
 from .materials import write_materials
 from .rover import CAMERAS, Rover
 from .sun import solar_visibility, sun_position
-from .terrain import DEFAULT_LEVELS, Level, Mesh, RollingWindow, Terrain
+from .terrain import (
+    DEFAULT_LEVELS,
+    FIXED_DIAMETER,
+    Level,
+    LooseRock,
+    Mesh,
+    RollingWindow,
+    Terrain,
+    merge_rocks,
+    placed_mesh,
+)
 
 
 @dataclass
@@ -38,6 +49,7 @@ class Config:
     cameras: tuple = CAMERAS[:2]
     sensors: bool = True
     fine: bool = True
+    stream_rocks: bool = False
 
     def __post_init__(self):
         if not (1 <= self.radius_km <= 150 and 64 <= self.width <= 2048 and abs(self.speed) <= 1):
@@ -95,6 +107,40 @@ def tag(parent, key, value):
     ET.SubElement(parent, key).text = str(value)
 
 
+def _visual(link, name, kind, mesh, out, distant=False):
+    if not np.isfinite(mesh.vertices).all():
+        raise ValueError("local window is outside LOLA coverage")
+    uri = mesh.write_obj(out / f"{name}_{kind}.obj").as_uri()
+    visual = ET.SubElement(link, "visual", name=kind)
+    geom = ET.SubElement(visual, "geometry")
+    tag(ET.SubElement(geom, "mesh"), "uri", uri)
+    tag(visual, "cast_shadows", "false" if distant else "true")
+    material = ET.SubElement(visual, "material")
+    if distant:
+        tag(material, "diffuse", ".41 .40 .39 1")
+        tag(material, "specular", "0 0 0 1")
+    else:
+        # OGRE2 multiplies the sampled albedo by the material's diffuse tint.
+        tag(material, "diffuse", "1 1 1 1")
+        tag(material, "ambient", "1 1 1 1")
+        pbr = ET.SubElement(ET.SubElement(material, "pbr"), "metal")
+        tag(pbr, "metalness", 0)
+        for key, channel in [
+            ("albedo_map", "albedo"),
+            ("normal_map", "normal"),
+            ("roughness_map", "roughness"),
+        ]:
+            tag(pbr, key, (out / f"{kind}_{channel}.png").as_uri())
+    return geom
+
+
+def _contact(link, name, mask):
+    collision = ET.SubElement(link, "collision", name=name)
+    surface = ET.SubElement(collision, "surface")
+    tag(ET.SubElement(surface, "contact"), "collide_bitmask", mask)
+    return collision
+
+
 def terrain_model(name, surfaces, out, soil, distant=False):
     model = ET.Element("model", name=name)
     tag(model, "static", "true")
@@ -102,32 +148,37 @@ def terrain_model(name, surfaces, out, soil, distant=False):
     for kind, mesh in surfaces:
         if not len(mesh.faces):
             continue
-        if not np.isfinite(mesh.vertices).all():
-            raise ValueError("local window is outside LOLA coverage")
-        uri = mesh.write_obj(out / f"{name}_{kind}.obj").as_uri()
-        visual = ET.SubElement(link, "visual", name=kind)
-        geom = ET.SubElement(visual, "geometry")
-        tag(ET.SubElement(geom, "mesh"), "uri", uri)
-        tag(visual, "cast_shadows", "false" if distant else "true")
-        material = ET.SubElement(visual, "material")
-        if distant:
-            tag(material, "diffuse", ".41 .40 .39 1")
-            tag(material, "specular", "0 0 0 1")
-        else:
-            # OGRE2 multiplies the sampled albedo by the material's diffuse tint.
-            tag(material, "diffuse", "1 1 1 1")
-            tag(material, "ambient", "1 1 1 1")
-            pbr = ET.SubElement(ET.SubElement(material, "pbr"), "metal")
-            tag(pbr, "metalness", 0)
-            for key, channel in [
-                ("albedo_map", "albedo"),
-                ("normal_map", "normal"),
-                ("roughness_map", "roughness"),
-            ]:
-                tag(pbr, key, (out / f"{kind}_{channel}.png").as_uri())
-            if soil == "rigid" or kind == "rock":
-                collision = ET.SubElement(link, "collision", name=kind + "_collision")
-                collision.append(geom)
+        geom = _visual(link, name, kind, mesh, out, distant)
+        if not distant:
+            # Bit 1 is vehicle contact. Bit 2 keeps stones on solid ground
+            # while the soft-soil system alone supports the wheels.
+            support = soil != "rigid" and kind == "regolith"
+            label = "rock_support" if support else kind + "_collision"
+            _contact(link, label, 2 if support else 3).append(geom)
+    return model
+
+
+def loose_model(name, body, out):
+    """One free lunar-gravity rigid body, with its own local visual and inertia."""
+    model = ET.Element("model", name=name)
+    tag(model, "static", "false")
+    xyz = body.pose[:3, 3]
+    rpy = Rotation.from_matrix(body.pose[:3, :3]).as_euler("xyz")
+    tag(model, "pose", " ".join(map(str, np.r_[xyz, rpy])))
+    link = ET.SubElement(model, "link", name="stone")
+    inertial = ET.SubElement(link, "inertial")
+    tag(inertial, "mass", body.mass)
+    inertia = ET.SubElement(inertial, "inertia")
+    squares = body.size**2
+    for axis, value in zip(("ixx", "iyy", "izz"), body.mass * (squares.sum() - squares) / 12):
+        tag(inertia, axis, value)
+    collision = _contact(link, "rock_collision", 3)
+    box = ET.SubElement(ET.SubElement(collision, "geometry"), "box")
+    tag(box, "size", " ".join(map(str, body.size)))
+    ode = ET.SubElement(ET.SubElement(collision.find("surface"), "friction"), "ode")
+    for key in ("mu", "mu2"):
+        tag(ode, key, 0.85)
+    _visual(link, name, "rock", body.mesh, out)
     return model
 
 
@@ -146,25 +197,127 @@ class Scene:
         # In fine mode the intermediate coverage is 8, 16, 32, 64 metres.
         self.window = RollingWindow(self.terrain, levels=levels[cfg.quality])
         self.models = {}
+        self.loose_rocks = {}
+        self.parked = {}
+        self._rock_center = None
+        self._rock_memory = {}
+        self._revision = 0
         self.far_name = None
         self.spawn_z = float(self.terrain.height(0.0, 0.0)) + 0.91
         self.cfg.out.mkdir(exist_ok=True, parents=True)
 
+    def needs_update(self, x, y):
+        return self.window.needs_update(x, y) or (
+            self.cfg.stream_rocks
+            and (self._rock_center is None or np.hypot(*(self._rock_center - (x, y))) >= 2)
+        )
+
+    def sync_rock_poses(self, poses):
+        """Keep the last observed world poses, including when a tile retires."""
+        for name, pose in poses.items():
+            body = self.loose_rocks.get(name)
+            if body is not None:
+                body.pose = pose.copy()
+                self._rock_memory[name] = (body.rock, body.pose)
+
+    def observed_rock_poses(self, poses):
+        """Archive moved stones still visible after their physics was parked."""
+        parked = {
+            name: self._rock_memory[name][1]
+            for _, names, _ in self.parked.values()
+            for name in names
+            if name in self._rock_memory
+        }
+        return parked | poses
+
+    def _rock_tiles(self):
+        # A wheel can push a stone across a tile boundary. Once observed, its
+        # current centre owns it, even when its original tile is no longer loaded.
+        groups = {
+            tile.name: {
+                f"loose_{r.seed}": (r, None)
+                for r in tile.rocks
+                if r.diameter < FIXED_DIAMETER and f"loose_{r.seed}" not in self._rock_memory
+            }
+            for tile in self.window.tiles.values()
+        }
+        left, bottom, right, top = self.window.bounds
+        for name, (rock, pose) in self._rock_memory.items():
+            x, y = pose[:2, 3]
+            if not (left <= x < right and bottom <= y < top):
+                continue
+            for tile in self.window.tiles.values():
+                x0, y0, x1, y1 = tile.bounds
+                if x0 <= x < x1 and y0 <= y < y1:
+                    if rock.diameter >= tile.level.step * 0.8:
+                        groups[tile.name][name] = rock, pose
+                    break
+        return groups
+
+    def _update_rocks(self, x, y, new, removed, export):
+        # Resolve ownership by seed across the entire new window *before*
+        # issuing removals. A seam or LOD change must not reset a moving body.
+        self._rock_center = np.array([x, y])
+        self._revision += 1
+        active, parked = {}, {}
+        groups = self._rock_tiles()
+        for tile in self.window.tiles.values():
+            sleeping = {}
+            for name, (rock, pose) in groups[tile.name].items():
+                old = self.loose_rocks.get(name)
+                xy = (rock.x, rock.y) if pose is None else pose[:2, 3]
+                distance = np.hypot(*(self._rock_center - xy))
+                if self.cfg.stream_rocks and distance > (8 if old else 6):
+                    sleeping[name] = rock, pose
+                    continue
+                if old is not None:
+                    active[name] = old
+                    continue
+                body = LooseRock.on_surface(rock, tile, self.window, pose)
+                active[name] = body
+                if export:
+                    new[name] = loose_model(name, body, self.cfg.out)
+
+            if not sleeping:
+                continue
+            # The live bridge activates stones ahead of the wheels. Rebatch
+            # only changed tiles and use distinct names for atomic replacement.
+            previous = self.parked.get(tile.name)
+            if previous and previous[1] == sleeping.keys():
+                parked[tile.name] = previous
+                continue
+            parts = []
+            for rock, pose in sleeping.values():
+                body = LooseRock.on_surface(rock, tile, self.window, pose)
+                parts.append(placed_mesh(body.mesh, body.pose))
+            key = f"parked_{tile.name}_{self._revision}"
+            mesh = merge_rocks(parts)
+            parked[tile.name] = (key, set(sleeping), mesh)
+            if export:
+                new[key] = terrain_model(key, [("rock", mesh)], self.cfg.out, self.cfg.soil)
+
+        removed.extend(self.loose_rocks.keys() - active.keys())
+        for tile, (key, _, _) in self.parked.items():
+            if tile not in parked or parked[tile][0] != key:
+                removed.append(key)
+        self.loose_rocks, self.parked = active, parked
+
     def update(self, x, y, export=True):
         """One generation step. Export returns XML elements ready for UserCommands."""
-        old = getattr(self.window, "bounds", None)
-        added, removed = self.window.update(x, y)
-        if not added:
+        if not self.needs_update(x, y):
             return [], []
+        old = self.window.bounds
+        added, removed = self.window.update(x, y)
         new = {}
         if export:
             for tile in added:
                 new[tile.name] = terrain_model(
                     tile.name,
-                    [("regolith", tile.mesh()), ("rock", tile.rock_mesh())],
+                    [("regolith", tile.mesh()), ("rock", tile.fixed_mesh)],
                     self.cfg.out,
                     self.cfg.soil,
                 )
+        self._update_rocks(x, y, new, removed, export)
         if self.window.bounds != old or self.far_name is None:
             self.far = backdrop(self.window, self.cfg.radius_km * 1000, self.cfg.quality == "fast")
             if self.far_name:
@@ -174,7 +327,7 @@ class Scene:
                 new[self.far_name] = terrain_model(
                     self.far_name, [("regolith", self.far)], self.cfg.out, self.cfg.soil, True
                 )
-        if export and self.cfg.soil != "rigid":
+        if added and export and self.cfg.soil != "rigid":
             self.write_contact_grid(x, y)
         for name in removed:
             self.models.pop(name, None)

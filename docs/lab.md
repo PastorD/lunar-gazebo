@@ -45,6 +45,8 @@ Look at the fragment near the lower left of the fresh crater. Its long shadow is
 
 ## Build a rock
 
+This lab uses a static specimen so the silhouette and exposed height can be compared at the same pose. In a rover world, [stones below 25 cm](terrain.md#rock-contact-and-motion) rest on the terrain and can move under wheel contact. Larger boulders use the buried base shown here.
+
 Choose **Block**. Step through **Construction step** to see how a smooth starting shape acquires flat faces and chipped edges. Turn on **Wireframe** and switch the terrain grid between 2.5 and 25 cm. Use **Orbit** to check the silhouette from all sides.
 
 <!-- rock-lab -->

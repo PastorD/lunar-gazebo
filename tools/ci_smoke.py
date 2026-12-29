@@ -73,6 +73,13 @@ def drive():
             assert int(end["window_updates"]) >= 1 and float(end["x_m"]) > 8, end
             assert (d / "tracks.csv").stat().st_size > 1000
         print(mode, end, flush=True)
+    rocks()
+
+
+def rocks():
+    from tools.rock_contact import run
+
+    run(ROOT / "rocks", CACHE)
 
 
 def sensors():
@@ -151,7 +158,7 @@ def ros():
 
 
 if __name__ == "__main__":
-    jobs = {"dem": data, "drive": drive, "sensors": sensors, "ros": ros}
+    jobs = {"dem": data, "drive": drive, "rocks": rocks, "sensors": sensors, "ros": ros}
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("jobs", nargs="+", choices=jobs)
     for job in p.parse_args().jobs:

@@ -84,7 +84,7 @@ PY
 ### Files and coordinate conventions
 
 - `uv run --locked lunar snapshot` writes `os1.npz`, per-camera NPZ files and one preview per selected model. `range_m` is radial depth. `world_from_camera` maps forward-left-up camera coordinates into east-north-up world coordinates. `world_from_optical` maps the ROS optical convention of right-down-forward. The first coordinate of each array is the row, from the top of the image.
-- `uv run --locked lunar run --record` saves the latest native RGB sample as `*_ogre.png`, the ray-traced grayscale sample as `*_live.png` and linear I/F as `*_if.npy`. `os1_live.npz` uses the photometric pose. `os1_gazebo.npz` stores the native masked scan, pose and timestamps. Check `run.json` before using samples together.
+- `uv run --locked lunar run --record` saves the latest native RGB sample as `*_ogre.png`, the ray-traced grayscale sample as `*_live.png` and linear I/F as `*_if.npy`. `os1_live.npz` uses the photometric pose. `os1_gazebo.npz` stores the native masked scan, pose and timestamps. The recast uses `rock_names` and `rock_poses` to restore active stone transforms from the nearest pose sample and the last observed poses of visible parked stones. Older recordings lack these arrays and use initial placements. Check `run.json` before using samples together.
 - `scene.json` records absolute paths to the run directory and DEM cache. Keep these paths available while recasting the scan. Use a new directory when changing the site, seed or soil mode.
 
 ## Motion, contact and terrain streaming
@@ -113,6 +113,25 @@ done
 | SCM | 3.414 m | 18.008 s | 14.042 m | 18 models near 8 m |
 
 The common 5 s sample uses linear interpolation of `motion.csv`. The final x coordinate is the eastward position relative to the launch point. The last logged pose can be slightly later than the requested stop time. Both soft-contact runs continued driving after the simulator exchanged terrain models. See the [contact tests](soil.md#tests-and-measured-cost) for the separate flat-ground checks and the cost of each soil solver.
+
+## Rock contact test
+
+The [Jetty fixture](../tools/rock_contact.py) exercises contact independently of the suspension and drive controller. It replaces the elevation field with a level patch and uses the simulator's rock generator and world exporter. Three vertically guided 18 kg cylinders match the rover's 26 cm wheel radius and 32 cm width. Each drops from an axle height of 1.5 m under lunar gravity for three simulated seconds.
+
+| Target | CI check |
+|---|---|
+| Loose 22 cm stone, hit off centre | Horizontal displacement exceeds 15 mm. |
+| Second 22 cm stone, untouched | Vertical drift stays below 20 mm. |
+| Fixed 1 m boulder | The wheel descends and stays above 0.5 m, clear of the bare ground. |
+| Bare terrain | The rigid wheel settles at one radius above ground. With SCM masks and the soil plugin deliberately absent, the wheel passes through the stone support surface. |
+
+The last check isolates the collision filter. The regular drive tests exercise the soft-soil plugin with all six wheels. Run the fixture separately on a Jetty installation with the same Python bindings used for `lunar run`.
+
+```bash
+uv run --locked python -m tools.ci_smoke rocks
+```
+
+The `drive` CI job also runs both drops. Inspect `output/ci/rocks/rigid.json` and `output/ci/rocks/scm.json` for measured displacements and axle heights. [Offline tests](../tests/test_rocks.py) cover placement across a tile edge, inertia, contact masks, moving sensor geometry and revisiting a displaced stone.
 
 ## ROS 2 command check
 

@@ -2,13 +2,17 @@
 
 Choose `rigid` for sensor and navigation work, `bekker-wong` for large slip or slope sweeps and `scm` for repeated passes over the same soil. The more expensive modes add physical effects. Their predictive accuracy still depends on soil measurements and wheel geometry.
 
-| Mode | Contact representation | State left behind | Important limits |
+| Mode | Wheel–regolith contact | Soil state left behind | Important limits |
 |---|---|---|---|
 | `rigid` | Native Gazebo contacts on terrain and rocks | None | No soil yield or traction history. Dense collision meshes can still be expensive. |
 | `bekker-wong` | Pressure and shear integrated over a circular arc on the local tangent plane | None | Spatially uniform contact across wheel width. Sharp steps, large camber and previous tracks are unresolved. |
 | `scm` | Soil Contact Model on a sparse world grid under each finite cylinder | Plastic sinkage and local shear history | Revisit tracks with any wheel on the same rover. Grid spacing affects force ripple, cost and memory. |
 
+All three modes use Gazebo contacts for [loose and embedded rocks](terrain.md#rock-contact-and-motion). A displaced stone keeps its changed pose independently of the regolith model.
+
 ## Mons Mouton traverse
+
+The archived drives below predate movable rocks. They used fixed clasts throughout the terrain. A new run can follow a different path after the first wheel–rock contact.
 
 **Rigid contact took the rover farthest east.** After 18 simulated seconds, SCM finished 0.489 m behind rigid contact and 1.050 m ahead of Bekker–Wong. SCM also predicted how much the surface stayed depressed after the wheels passed. These are measurements from [three Gazebo Jetty 10.8.0 runs](https://github.com/PastorD/lunar-gazebo/actions/runs/52519794038) on one terrain realization. They show how model choice affects this drive. Field measurements would be needed to rank physical accuracy.
 
@@ -91,7 +95,17 @@ When adapting another rover, place the soil system inside the model. Include one
 </plugin>
 ```
 
-Keep rigid rock collisions. Disable the rigid wheel–regolith collision in soft modes to avoid double support. This exporter omits the entire regolith collision mesh for soft modes, so the chassis and mast can penetrate the soil if the rover overturns. Soft contact handles the specified wheels only. A 1 ms physics step is the tested starting point. For lighter wheels, stiffer soil or impact studies, halve the step until results converge.
+### Filtering rock and regolith contact
+
+In rigid mode, wheels and rocks contact the same terrain triangles. Bekker–Wong and SCM support the wheels through the soil plugin. They retain a separate rigid surface so loose rocks can settle. The exporter uses these SDF `surface/contact/collide_bitmask` values.
+
+| Collision in a soft-soil world | Mask | Contact |
+|---|---:|---|
+| Rover collision links | 1 | Loose and fixed rocks |
+| Terrain `rock_support` | 2 | Rocks |
+| Loose stone or embedded boulder | 3 | Both layers |
+
+Use mask 1 on a custom rover's collision geometry in soft modes. The default unfiltered mask allows the wheels to receive both rigid and soft support. Only links listed as wheels receive soil forces. The chassis can penetrate regolith if the rover overturns. A 1 ms physics step is the tested starting point. For lighter wheels, stiffer soil or impact studies, halve the step until results converge. See the [contact fixture](validation.md#rock-contact-test) for a check of both layers.
 
 ### Files and the rolling window
 

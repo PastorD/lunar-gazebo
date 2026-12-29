@@ -91,8 +91,12 @@ def test_mouton_rover(tmp_path, monkeypatch):
     sdf = ET.parse(scene.build())
     assert json.loads((tmp_path / "scene.json").read_text())["dem_interpolation"] == "cubic_bspline"
     assert sdf.findtext("world/gravity") == "0 0 -1.62"
-    assert len(sdf.findall("world/model")) == len(scene.window.tiles) + 1
+    assert scene.loose_rocks
+    names = [m.get("name") for m in sdf.findall("world/model")]
+    assert len(set(names)) == len(names)
+    assert set(names) == set(scene.window.tiles) | {scene.far_name} | set(scene.loose_rocks)
     assert not sdf.findall(".//collision[@name='regolith_collision']")
+    assert sdf.findall(".//collision[@name='rock_support']")
     assert sdf.findall(".//collision[@name='rock_collision']")
     robot = ET.parse(tmp_path / "rover.urdf")
     assert len(robot.findall(".//sensor[@type='camera']")) == 4

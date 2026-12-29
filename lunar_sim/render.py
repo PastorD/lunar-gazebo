@@ -10,6 +10,7 @@ from PIL import Image
 from .materials import _srgb, texture_arrays
 from .photometry import shade
 from .rover import transform
+from .terrain import merge_rocks, placed_mesh
 
 
 def unit(v):
@@ -88,7 +89,7 @@ def _query(scene, origins, directions):
 
 
 class RaySensors:
-    """Static scene acceleration rebuilt when the Gazebo window changes."""
+    """Separate terrain and moving-stone acceleration structures per exposure."""
 
     def __init__(self, scene):
         self.gpu = None
@@ -100,10 +101,48 @@ class RaySensors:
         self.default_base = transform([0, 0, scene.spawn_z], [0, 0, np.radians(scene.cfg.yaw)])
         for tile in scene.window.tiles.values():
             self.add("regolith", tile.mesh())
-            self.add("rock", tile.rock_mesh())
+            self.add("rock", tile.fixed_mesh if hasattr(scene, "loose_rocks") else tile.rock_mesh())
+        for _, _, mesh in getattr(scene, "parked", {}).values():
+            self.add("rock", mesh)
+        # Work on an immutable snapshot of the active set. The bridge can be
+        # unloading the next tile while this worker still traces an exposure.
+        self.rocks = {
+            name: (body.mesh, body.pose.copy())
+            for name, body in getattr(scene, "loose_rocks", {}).items()
+        }
+        self.moving = None
+        self.update_rocks({})
         self.add("distant", scene.far)
         if not self.geometry:
             raise ValueError("call scene.update before constructing ray sensors")
+
+    def update_rocks(self, poses):
+        """Refit the small moving set without rebuilding the lunar horizon."""
+        dirty = self.moving is None
+        for name, pose in poses.items():
+            if name in self.rocks and not np.array_equal(self.rocks[name][1], pose):
+                self.rocks[name] = self.rocks[name][0], pose.copy()
+                dirty = True
+        if not self.rocks or not dirty:
+            return
+        mesh = merge_rocks(placed_mesh(m, pose) for m, pose in self.rocks.values())
+        self.moving = EmbreeScene()
+        self.moving_mesh = mesh
+        self.moving_primitive = TriangleMesh(
+            self.moving,
+            np.ascontiguousarray(mesh.vertices, dtype="f"),
+            np.ascontiguousarray(mesh.faces, dtype="i"),
+        )
+
+    def _query(self, origins, directions):
+        hit = _query(self.world, origins, directions)
+        if self.moving is not None:
+            rock = _query(self.moving, origins, directions)
+            nearer = (rock["geomID"] >= 0) & ((hit["geomID"] < 0) | (rock["tfar"] < hit["tfar"]))
+            for key, values in hit.items():
+                values[nearer] = rock[key][nearer]
+            hit["geomID"][nearer] = len(self.geometry)
+        return hit
 
     def close(self):
         # EGL contexts must be released from the thread that owns them.
@@ -148,7 +187,7 @@ class RaySensors:
         pose = self.pose("os1_rev8", head)
         directions = rays[mask] @ pose[:3, :3].T
         origins = np.broadcast_to(pose[:3, 3], directions.shape)
-        hits = _query(self.world, origins, directions)
+        hits = self._query(origins, directions)
         r = hits["tfar"]
         r[(r < cfg["min_range_m"]) | (r > cfg["max_range_m"])] = np.nan
         ranges = np.full(mask.shape, np.nan, "f")
@@ -157,7 +196,7 @@ class RaySensors:
 
     def _samples(self, origin, rays, width, models, disc_samples):
         evaluate = self._shader()
-        hit = _query(self.world, np.broadcast_to(origin, rays.shape), rays)
+        hit = self._query(np.broadcast_to(origin, rays.shape), rays)
         good = hit["geomID"] >= 0
         distance = np.where(good, hit["tfar"], np.nan)
         points = origin + distance[good, None] * rays[good]
@@ -167,7 +206,10 @@ class RaySensors:
         ids = hit["geomID"][good]
         # Group by mesh. Compute barycentric UVs in the source triangle, including seam splits.
         for idx in np.unique(ids):
-            kind, m, _ = self.geometry[idx]
+            if idx == len(self.geometry):
+                kind, m = "rock", self.moving_mesh
+            else:
+                kind, m, _ = self.geometry[idx]
             use = ids == idx
             tri = m.faces[hit["primID"][good][use]]
             u, v = hit["u"][good][use], hit["v"][good][use]
@@ -206,7 +248,7 @@ class RaySensors:
             front = (face @ light) > 0
             if np.any(front):
                 starts = offsets[front]
-                shadow = _query(self.world, starts, np.broadcast_to(light, starts.shape))
+                shadow = self._query(starts, np.broadcast_to(light, starts.shape))
                 lit = np.flatnonzero(front)[shadow["geomID"] < 0]
                 if lit.size:
                     view = -rays[good][lit]
@@ -233,7 +275,7 @@ class RaySensors:
         aa = cfg.aa
         # Depth always measures the centre ray. Average linear I/F before encoding.
         if aa % 2 == 0:
-            hit = _query(self.world, np.broadcast_to(pose[:3, 3], primary.shape), primary)
+            hit = self._query(np.broadcast_to(pose[:3, 3], primary.shape), primary)
             valid = hit["geomID"] >= 0
             ranges[valid] = hit["tfar"][valid]
         for row, col in np.ndindex(aa, aa):
