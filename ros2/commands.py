@@ -1,9 +1,9 @@
 """ROS 2 Float64 command relay for Jetty on Noble, without a second simulator install."""
 
-from math import isfinite
-from pathlib import Path
 import sys
 import time
+from math import isfinite
+from pathlib import Path
 
 import yaml
 
@@ -17,9 +17,9 @@ def main():
     if Path("/usr/lib/python3/dist-packages/gz").is_dir():
         sys.path.append("/usr/lib/python3/dist-packages")
     import rclpy
-    from std_msgs.msg import Float64
-    from gz.transport import Node
     from gz.msgs.double_pb2 import Double
+    from gz.transport import Node
+    from std_msgs.msg import Float64
 
     rclpy.init()
     node = rclpy.create_node("lunar_commands")

@@ -4,8 +4,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import yaml
-from lunar_sim.rover import CAMERAS, Rover
 
+from lunar_sim.rover import CAMERAS, Rover
 from ros2.commands import bindings
 
 

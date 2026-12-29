@@ -1,12 +1,12 @@
 # Lunar Gazebo
 
-Drive [PROMISE](https://github.com/PastorD/promise-rover-models) across the lunar south pole in **Gazebo Jetty**. Start at Mons Mouton or choose a latitude and longitude. The simulator fetches LOLA elevation data, builds the surrounding ridgeline and streams finer terrain around the rover. The same geometry drives wheel contact, two lidar paths and cameras with selectable lunar reflectance.
+Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocker–bogie rover, four cameras and an OS1 lidar. Set the site, season and local hour. The simulator downloads verified LOLA elevations, builds the surrounding ridgeline and streams finer terrain as the rover moves. It generates its rover, sensor mounts, high-resolution rock meshes and PBR materials locally.
 
-![Simulated left stereo camera above a field of rocks at Mons Mouton](docs/images/mouton-hapke.png)
+![Simulated left camera at Mons Mouton](docs/images/mouton-hapke.png)
 
-*PROMISE left camera, simulated at Mons Mouton. The Sun is 5.51° above the local horizontal. The terrain uses measured regional elevations and seeded small craters, rocks and roughness. [Reproduce this frame](docs/validation.md#reproduce-the-cover-image).*
+*Hapke at Mons Mouton with the Sun 5.51° above horizontal. Regional elevations come from LOLA. Individual nearby hazards are synthetic. [Reproduce this frame](docs/validation.md#reproduce-the-cover-image).*
 
-[Simulator comparison including JPL DARTS Lab](docs/comparison.md) · [DEM and procedural terrain](docs/terrain.md) · [Photometry](docs/photometry.md) · [Wheel–soil models](docs/soil.md) · [Tests and measured differences](docs/validation.md)
+[Gallery and field guide](#gallery-and-field-guide) · [ROS 2 commands](docs/ros2.md) · [Model benchmarks](docs/photometry.md#measured-shading-cost) · [Simulator comparison](docs/comparison.md) · [Terrain and DEMs](docs/terrain.md) · [Wheel–soil methods](docs/soil.md) · [Validation](docs/validation.md)
 
 ## Choose a starting point
 
@@ -22,51 +22,45 @@ The Gazebo viewport and native cameras use **OGRE 2 PBR**. The photometric camer
 
 ## Install on Ubuntu 24.04 x86-64
 
-Follow the [Jetty binary installation instructions](https://gazebosim.org/docs/jetty/install_ubuntu/) to enable the OSRF apt repository. Use Ubuntu's Python 3.12 so the Jetty transport bindings remain visible. Headless rendering requires an EGL-capable driver. The tests used Jetty 10.8.0 with software rendering.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). Run these commands from the simulator checkout. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
 
 ```bash
 sudo apt update
-sudo apt install gz-jetty build-essential cmake python3-venv git
-git clone https://github.com/PastorD/lunar-gazebo.git
-git clone https://github.com/PastorD/promise-rover-models.git
-git -C promise-rover-models checkout 181ec50ed5e2011c8b79cd304f948502c4434f7c
-cd lunar-gazebo
-export PROMISE_ROOT="$PWD/../promise-rover-models"
-python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
-python -m pip install -e '.[test]'
-python -c 'from gz.transport import Node; from gz.msgs.image_pb2 import Image'
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLUNAR_PROMISE_ROOT="$PROMISE_ROOT"
+sudo apt install gz-jetty build-essential cmake python3-dev libegl1 libgl1-mesa-dri
+uv sync --locked --python /usr/bin/python3
+uv run --locked python -c 'import lunar_sim.live'
+uv run --locked cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DPython3_EXECUTABLE="$(uv run --locked python -c 'import sys; print(sys.executable)')"
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
-python -m pytest -q
+uv run --locked ctest --test-dir build --output-on-failure
+uv run --locked python -m pytest -q
 ```
 
-A checkout at `../promise-rover-models` is the default. Override with `--promise /path/to/checkout` or `PROMISE_ROOT`. The external repository supplies the URDF, meshes, camera definitions and OS1 profile. Its files remain unchanged. For an offline **snapshot** on a machine without Gazebo, use the same Python environment and PROMISE checkout and skip the Gazebo and CMake steps. Download the required DEMs ahead of time.
+For terrain snapshots alone use `uv sync --locked` and skip the Gazebo and CMake steps. Native sensors need EGL for headless rendering. The default NumPy photometry backend works without an OpenGL context. The shader tests require OpenGL 4.3 through EGL, available through a compatible physical GPU or software Mesa.
 
 ## Run
 
-From the repository root, activate the virtual environment and try one command at a time. The first run downloads roughly 110 MiB of regional data plus 39–68 MiB where a fine site is available. Reuse the cache at `~/.cache/lunar-gazebo` or set `--cache`. Use a separate output directory per experiment.
+From the repository root, try one command at a time. The first run downloads roughly 110 MiB of regional data plus 39–68 MiB where a fine site is available. Reuse the cache at `~/.cache/lunar-gazebo` or set `--cache`. Use a separate output directory per experiment.
 
 ```bash
-# Interactive drive. The rover travels east at a commanded rim speed of 0.18 m/s.
-lunar run --site mouton --quality fast --soil scm --speed 0.18 --out output/drive
+# Interactive drive. The rover starts facing east at a commanded rim speed of 0.18 m/s.
+uv run --locked lunar run --site mouton --quality fast --soil scm --speed 0.18 --out output/drive
 
 # Headless sensor check with a finite Sun and a saved final sample.
-lunar run --headless --site mouton --quality standard --soil scm \
+uv run --locked lunar run --headless --site mouton --quality standard --soil scm \
   --width 1280 --cameras stereo --disc-samples 3 --record --until 1.2 --out output/stereo
-python -m tools.compare_os1 output/stereo
+uv run --locked python -m tools.compare_os1 output/stereo
 
 # Independent terrain render at Connecting Ridge, without starting Gazebo.
-lunar snapshot --location -89.4632 -137.49 --hour 12 --season 270 \
+uv run --locked lunar snapshot --location -89.4632 -137.49 --hour 12 --season 270 \
   --quality standard --cameras left --compare --out output/compare
 
 # Wheel forces and rolling window, without the rendering overhead.
-lunar run --headless --physics-only --soil bekker-wong --quality fast \
+uv run --locked lunar run --headless --physics-only --soil bekker-wong --quality fast \
   --speed 0.86 --until 30 --out output/traverse
 ```
 
-`lunar --help` lists all options. `--until` uses simulated seconds. The default runs until the GUI closes or you stop the process. `--timeout` sets a wall-clock limit for the live loop. `lunar build` writes `lunar.sdf`, a generated URDF and local assets without starting the server. These files use absolute paths. Opening the world directly with `gz sim` requires `GZ_SIM_SYSTEM_PLUGIN_PATH="$PWD/build/soil:$GZ_SIM_SYSTEM_PLUGIN_PATH"` and gives a fixed terrain window without the Python sensor or streaming services.
+`uv run --locked lunar --help` lists all options. `--until` uses simulated seconds. The default runs until the GUI closes or you stop the process. `--timeout` sets a wall-clock limit for the live loop. `uv run --locked lunar build` writes `lunar.sdf`, a generated URDF and local assets without starting the server. These files use absolute paths. Opening the world directly with `gz sim` requires `GZ_SIM_SYSTEM_PLUGIN_PATH="$PWD/build/soil:$GZ_SIM_SYSTEM_PLUGIN_PATH"` and gives a fixed terrain window without the Python sensor or streaming services.
 
 ### Location, Sun and resolution
 
@@ -76,31 +70,72 @@ lunar run --headless --physics-only --soil bekker-wong --quality fast \
 - `--quality fast`, `standard` and `fine` give 12.5, 6.25 and 2.5 cm inner mesh spacing. The finest detail is synthetic. `--seed 42` fixes features in world coordinates. A 2.4 m level launch area helps initialize the suspension. Use `--clear-radius 0` for untouched relief.
 - `--cameras left|stereo|all` selects one camera, the 40 cm stereo pair or both pairs. Choose `--width 320` for a smoke test. `--aa 2` traces four subpixels per pixel, and `--disc-samples 7` integrates seven solar directions per hit. These choices multiply CPU work.
 
+### CPU and GPU photometry
+
+Use `--backend cpu` for NumPy, `--backend gpu` for hardware OpenGL 4.3 compute through EGL, or `--backend gl` to allow a software driver. The selected shader evaluates the six reflectance laws on visible surface samples. Embree still traces primary and shadow rays on CPU. The native Gazebo view uses OGRE 2. A shader timing excludes ray tracing and sensor I/O.
+
+```bash
+uv run --locked lunar snapshot --site mouton --backend gpu --compare --cameras left --out output/gpu
+uv run --locked python -m tools.benchmark_photo --output output/benchmark.json
+# A software compatibility test when a physical adapter is unavailable
+LIBGL_ALWAYS_SOFTWARE=1 uv run --locked python -m tools.benchmark_photo --allow-software
+```
+
+The benchmark identifies the device, includes data transfer, reports numerical differences and rejects software renderers by default. See [shading measurements](docs/photometry.md#measured-shading-cost).
+
+### Drive from ROS 2
+
+On Noble, start a stationary simulation with `uv run --locked lunar run --soil scm --quality fast`. In another terminal source ROS 2 Jazzy and start `uv run --locked python ros2/commands.py`. In a third terminal run these commands. The relay stops the wheels after 0.75 seconds without a speed command.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+ros2 topic pub --once /rover/head_pitch_joint/position std_msgs/msg/Float64 '{data: 0.16}'
+ros2 topic pub --rate 10 --times 50 /rover/wheel_speed std_msgs/msg/Float64 '{data: 0.8}'
+ros2 topic pub --once /rover/wheel_speed std_msgs/msg/Float64 '{data: 0.0}'
+```
+
+The [ROS 2 guide](docs/ros2.md) also covers four-corner steering and the Lyrical `ros_gz_bridge` configuration for camera and lidar output.
+
 ### Drive with Gazebo Transport
 
 The six wheels share a target angular speed in rad/s. Steering, mast yaw and head pitch use position commands in radians. A starting `--speed` in m/s is converted using each wheel's URDF radius. In another terminal, with the same Gazebo partition, try the following commands.
 
 ```bash
-gz topic -t /promise/wheel_speed -m gz.msgs.Double -p 'data: 0.8'
-gz topic -t /promise/head_pitch_joint/position -m gz.msgs.Double -p 'data: 0.16'
-gz topic -t /promise/mast_yaw_joint/position -m gz.msgs.Double -p 'data: 0.4'
-gz topic -t /promise/wheel_speed -m gz.msgs.Double -p 'data: 0.0'
+gz topic -t /rover/wheel_speed -m gz.msgs.Double -p 'data: 0.8'
+gz topic -t /rover/head_pitch_joint/position -m gz.msgs.Double -p 'data: 0.16'
+gz topic -t /rover/mast_yaw_joint/position -m gz.msgs.Double -p 'data: 0.4'
+gz topic -t /rover/wheel_speed -m gz.msgs.Double -p 'data: 0.0'
 ```
 
-The steering topics follow `/promise/front_left_steer_joint/position` for all four corners. This is direct joint control. The user must coordinate steering and wheel speeds for a maneuver. The passive rocker differential uses a spring constraint in the generated copy because DART did not enforce the URDF mimic relation in the tested build.
+The steering topics follow `/rover/front_left_steer_joint/position` for all four corners. This is direct joint control. The user must coordinate steering and wheel speeds for a maneuver. The passive rocker differential uses a spring constraint between the opposing arms. The model uses a 0.26 m wheel radius.
 
 ## Sensor outputs
 
 | Topic | Type and meaning |
 |---|---|
-| `/promise/stereo_left`, `/promise/stereo_right`, `/promise/dashcam_left`, `/promise/dashcam_right` | Jetty RGB images at a requested 10 Hz. Each camera also has a `/camera_info` subtopic. |
-| `/promise/os1`, `/promise/os1/points` | Native GPU LaserScan and raw PointCloudPacked, 128 rows × 1,024 azimuths at a requested 10 Hz |
-| `/promise/os1/points_masked` | Native scan with the PROMISE head aperture and range bounds applied. Invalid XYZ entries are NaN. |
+| `/rover/stereo_left`, `/rover/stereo_right`, `/rover/dashcam_left`, `/rover/dashcam_right` | Jetty RGB images at a requested 10 Hz. Each camera also has a `/camera_info` subtopic. |
+| `/rover/os1`, `/rover/os1/points` | Native GPU LaserScan and raw PointCloudPacked, 128 rows × 1,024 azimuths at a requested 10 Hz |
+| `/rover/os1/points_masked` | Native scan with the rover head aperture and range bounds applied. Invalid XYZ entries are NaN. |
 | `/lunar/stereo_left/radiance_factor` and other selected cameras | Single-channel float32 I/F from the chosen surface model |
 | `/lunar/stereo_left/image` and counterparts | 8-bit grayscale preview with fixed exposure and sRGB transfer |
 | `/lunar/os1/points` | Embree terrain intersections at the exact photometric camera pose time, in the lidar frame |
 
 The extra camera and lidar worker targets `--photo-hz 1` in simulation time and drops stale poses when busy. `--record` saves the latest sensor products. `run.json` reports their individual timestamps. For continuous captures subscribe to the topics. See [sensor conventions, validation and known limits](docs/validation.md).
+
+## Gallery and field guide
+
+Open the latest successful [Field guide and Pages run](https://github.com/PastorD/lunar-gazebo/actions/workflows/pages.yml) and download the **lunar-field-guide** artifact. Its self-contained HTML works offline, including the comparison slider. The static files in `site/` are ready for a Pages deployment. Publishing runs only on a manual request with the deploy input checked and requires GitHub Pages to be enabled for the source repository.
+
+Explore eight south-polar views and slide between any two of the six reflectance models at a fixed Mons Mouton pose. The gallery includes simulated camera parameters and a reproduction command for each simulation. The site also contains the full methods and validation guides.
+
+```bash
+uv run --locked python -m tools.site --portable build/Lunar-Gazebo-Field-Guide.html
+uv run --locked python -m http.server 8000 --directory build/site --bind 127.0.0.1
+# Regenerate all screenshots after changing the renderer
+uv run --locked python -m tools.gallery
+```
+
+Open [the local gallery](http://127.0.0.1:8000/) or open `build/site/index.html` offline. CI checks the gallery images, links and numerical results. The [simulator workflow](.github/workflows/ci.yml) runs CPU and shader tests, downloads verified DEMs and exercises Jetty through ROS 2. Its optional hardware benchmark targets a registered Linux runner labeled `gpu` on a manual main-branch run.
 
 ## Scope
 

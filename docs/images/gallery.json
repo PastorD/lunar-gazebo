@@ -17,8 +17,8 @@
       "shkuratov",
       "hapke"
     ],
-    "elevation": 5.505,
-    "azimuth": 329.859,
+    "elevation": 5.505339,
+    "azimuth": 329.858639,
     "datum": 6417.5,
     "grid": "20",
     "radius_km": 80.0
@@ -36,8 +36,8 @@
     "models": [
       "hapke"
     ],
-    "elevation": 1.542,
-    "azimuth": 269.994,
+    "elevation": 1.541987,
+    "azimuth": 269.993722,
     "datum": 769.7,
     "grid": "04",
     "radius_km": 80.0
@@ -55,7 +55,7 @@
     "models": [
       "hapke"
     ],
-    "elevation": 5.547,
+    "elevation": 5.5472,
     "azimuth": 0.0,
     "datum": 4783.8,
     "grid": "23",
@@ -93,8 +93,8 @@
     "models": [
       "hapke"
     ],
-    "elevation": 2.007,
-    "azimuth": 329.992,
+    "elevation": 2.006864,
+    "azimuth": 329.991684,
     "datum": 1944.8,
     "grid": "01",
     "radius_km": 80.0
@@ -112,8 +112,8 @@
     "models": [
       "hapke"
     ],
-    "elevation": 1.542,
-    "azimuth": 90.035,
+    "elevation": 1.541593,
+    "azimuth": 90.035439,
     "datum": 1793.7,
     "grid": "11",
     "radius_km": 80.0
@@ -131,8 +131,8 @@
     "models": [
       "hapke"
     ],
-    "elevation": 4.205,
-    "azimuth": 329.923,
+    "elevation": 4.204757,
+    "azimuth": 329.922703,
     "datum": -2231.1,
     "grid": null,
     "radius_km": 80.0
@@ -150,8 +150,8 @@
     "models": [
       "hapke"
     ],
-    "elevation": 1.537,
-    "azimuth": 90.123,
+    "elevation": 1.537114,
+    "azimuth": 90.122674,
     "datum": 5945.0,
     "grid": null,
     "radius_km": 80.0

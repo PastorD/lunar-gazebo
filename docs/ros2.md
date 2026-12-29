@@ -1,0 +1,145 @@
+# Driving the simulator from ROS 2
+
+The rover exposes seven scalar controls. One command drives all six wheels, four position targets steer the corners and two move the instrument head. Each ROS command uses `std_msgs/msg/Float64` and maps to `gz.msgs.Double` on a Gazebo Transport topic with the same name.
+
+| Environment | Use | Functions |
+|---|---|---|
+| Ubuntu 24.04 Noble with ROS 2 Jazzy and standalone Gazebo Jetty | [Python command relay](../ros2/commands.py) | Drive, steering and head commands. A watchdog stops stale wheel commands. |
+| ROS 2 Lyrical with Jetty-compatible `ros_gz_bridge` | [YAML configuration](../ros2/bridge.yaml) | All commands plus simulation clock, camera streams and point clouds. Explicit stop required. |
+
+The [official Gazebo compatibility table](https://gazebosim.org/docs/jetty/ros_installation/) pairs Jazzy with Harmonic and Lyrical with Jetty. The lightweight relay uses the native Jetty Python bindings directly on Noble. Run only one command bridge at a time to avoid competing targets.
+
+## 1. Start the simulation
+
+Use three terminals in the repository root after following the [installation guide](../README.md). Keep the simulator and bridge on the same Gazebo partition, and the bridge and ROS clients on the same ROS domain. Leave `GZ_PARTITION` and `ROS_DOMAIN_ID` unset for a single local installation with default networking.
+
+**Terminal A** starts the rover at rest. Run Gazebo from a shell with the Jetty environment.
+
+```bash
+uv run --locked lunar run --site mouton --quality fast --soil scm \
+  --cameras stereo --width 640 --photo-hz 1 --speed 0 --out output/ros-drive
+```
+
+Append `--headless` to run the EGL server without a window. For a drive-only test on a machine without rendering, append `--headless --physics-only`. That mode skips both cameras and lidar. Wait for the simulator to load the terrain and create the rover before publishing commands.
+
+## 2. Choose one bridge
+
+### Jazzy on Noble
+
+In **terminal B**, use an installation of ROS 2 Jazzy with `rclpy`, `std_msgs` and the ROS 2 CLI. Jetty supplies `python3-gz-transport15` and `python3-gz-msgs12`. The interpreter selected by uv must match the installed Python extensions, normally Python 3.12 on Noble.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+uv run --locked python ros2/commands.py
+```
+
+The relay reads the seven `ROS_TO_GZ` entries from the shared YAML and ignores nonfinite values. It subscribes at depth one. Publish driving commands continuously above 2 Hz. The examples use 10 Hz. After 0.75 seconds without a wheel command, a timer checked every 0.1 seconds issues zero speed. The timeout uses wall time, so it can also expire during a simulation pause. The relay sends another stop on orderly shutdown. Steering and head positions hold their last targets.
+
+The Jazzy relay forwards commands only. Monitor the simulation through the GUI, `output/ros-drive/motion.csv` or `gz topic`. Keep ROS clients on wall time unless another bridge provides simulation time.
+
+### Lyrical with ros_gz_bridge
+
+Use **terminal B** in a Lyrical installation with the matching Jetty bridge. If needed, install `ros-lyrical-ros-gz-bridge` from your configured ROS packages. The bridge can run separately from the simulator as long as both Gazebo nodes can discover each other.
+
+```bash
+source /opt/ros/lyrical/setup.bash
+ros2 run ros_gz_bridge parameter_bridge \
+  --ros-args -p config_file:="$PWD/ros2/bridge.yaml"
+```
+
+The [standard parameter bridge](https://github.com/gazebosim/ros_gz/tree/ros2/ros_gz_bridge) forwards the seven commands and the sensor outputs below. **It has no wheel watchdog.** Terminating `ros2 topic pub` can leave the last velocity active. Send zero before disconnecting.
+
+## 3. Issue commands
+
+In **terminal C**, source the same ROS installation as terminal B. For Jazzy, run the following. Substitute `lyrical` for `jazzy` when using the standard bridge.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+ros2 topic info /rover/wheel_speed
+ros2 topic list | grep '^/rover/'
+```
+
+Check for a subscription on the wheel topic. The following commands drive forward at a nominal rim speed of 0.26 m/s for 30 messages at 10 Hz and then issue an explicit stop.
+
+```bash
+ros2 topic pub --rate 10 --times 30 /rover/wheel_speed std_msgs/msg/Float64 '{data: 1.0}'
+ros2 topic pub --once /rover/wheel_speed std_msgs/msg/Float64 '{data: 0.0}'
+```
+
+The requested wheel velocity is in **rad/s**. Multiply by 0.26 m for the ideal rim speed. The simulator's `--speed` startup argument takes **m/s**. Slip, steering and the ratio of simulation time to wall time affect measured displacement. Use a negative wheel target to reverse. Omit `--times 30` for continuous driving, then interrupt the publisher and send zero.
+
+### Look down and pan left
+
+The camera pairs and lidar move together. Positive pitch points down around +Y. Positive yaw rotates left around +Z. Position targets are in radians. A pitch of 0.20 rad adds about 11.5° of downward tilt to the lidar's fixed 22.5° mount in the forward direction.
+
+```bash
+ros2 topic pub --once /rover/head_pitch_joint/position std_msgs/msg/Float64 '{data: 0.20}'
+ros2 topic pub --once /rover/mast_yaw_joint/position std_msgs/msg/Float64 '{data: 0.35}'
+```
+
+### Crab-steering test
+
+Set all four steerable wheels to 0.15 rad, about 8.6° left. Wait for the joints to settle before starting the drive. The two middle wheels are fixed, so expect lateral scrub. This experiment cannot produce ideal sideways translation. The shared speed command also limits independent wheel-speed compensation in turns.
+
+```bash
+for corner in front_left front_right rear_left rear_right; do
+  ros2 topic pub --once "/rover/${corner}_steer_joint/position" \
+    std_msgs/msg/Float64 '{data: 0.15}'
+done
+ros2 topic pub --rate 10 --times 30 /rover/wheel_speed std_msgs/msg/Float64 '{data: 0.6}'
+ros2 topic pub --once /rover/wheel_speed std_msgs/msg/Float64 '{data: 0.0}'
+```
+
+To return to straight steering and a centered mast, keep the wheels stopped and send zero to all six position targets.
+
+```bash
+for joint in front_left_steer front_right_steer rear_left_steer rear_right_steer mast_yaw head_pitch; do
+  ros2 topic pub --once "/rover/${joint}_joint/position" \
+    std_msgs/msg/Float64 '{data: 0.0}'
+done
+```
+
+The [generated URDF](../lunar_sim/rover.py) limits each steering angle to ±π/2, mast yaw to ±π and head pitch to ±0.65 rad. The simulator does not convert `/cmd_vel` into wheel targets. A path follower must supply its own steering and speed mapping.
+
+## 4. Inspect the bridged sensors
+
+These commands require the Lyrical bridge and a sensor-enabled simulation. Replace `stereo_left` with `stereo_right`, `dashcam_left` or `dashcam_right` for other selected cameras. Add `--cameras all` in terminal A to activate the dash cameras.
+
+| ROS output | Type | Interpretation |
+|---|---|---|
+| `/clock` | `rosgraph_msgs/msg/Clock` | Gazebo simulation time, one-way from Gazebo |
+| `/rover/stereo_left` | `sensor_msgs/msg/Image` | Native RGB camera with the complete Gazebo scene |
+| `/rover/stereo_left/camera_info` | `sensor_msgs/msg/CameraInfo` | Native pinhole calibration |
+| `/lunar/stereo_left/image` | `sensor_msgs/msg/Image` | Grayscale display of the selected lunar photometry |
+| `/rover/os1/points_masked` | `sensor_msgs/msg/PointCloud2` | GPU lidar with the head opening and range mask applied |
+| `/lunar/os1/points` | `sensor_msgs/msg/PointCloud2` | Terrain ray intersections at the photometric camera timestamp |
+
+```bash
+ros2 topic echo --once /clock
+ros2 topic echo --once /rover/stereo_left/camera_info
+ros2 topic echo --once /rover/os1/points_masked --field header
+ros2 topic hz /lunar/stereo_left/image
+```
+
+The native cameras and lidar target 10 Hz in simulation time. The photometric cameras and their corresponding geometric cloud use `--photo-hz`. A value of zero disables the extra streams. The bridge exports 8-bit photometric previews. Use Gazebo Transport `/lunar/stereo_left/radiance_factor` or the `--record` float arrays for quantitative [photometry](photometry.md).
+
+Only one simulator should publish the active clock. If Gazebo detects another clock publisher at startup, it can expose only `/world/lunar/clock`. Check with `gz topic -l | grep clock`. In that case select `/world/lunar/clock` as the **Gazebo** topic in the clock entry of a copy of `bridge.yaml`. Keep the ROS topic `/clock`, preserve `GZ_TO_ROS` and restart the bridge with the adjusted file. Enable `use_sim_time` on consumer nodes only after the ROS clock advances.
+
+The rover URDF contains fixed optical and lidar frames. Viewing a cloud directly in RViz works with `os1_lidar_frame` as the fixed frame. A moving world-frame visualization additionally requires dynamic joint and base transforms. The YAML contains no TF broadcaster or joint-state publisher.
+
+## Verification
+
+Run the following offline check to compare the YAML command targets against the generated Gazebo controllers.
+
+```bash
+uv run --locked python -m pytest -q tests/test_ros.py
+```
+
+The offline check covers topic names, directions, command types and the expected sensor mappings. The [CI workflow](../.github/workflows/ci.yml) runs a separate live test in `ros:jazzy-ros-base` with Jetty from OSRF. The [smoke test](../tools/ci_smoke.py) starts at rest, publishes 1.1 rad/s through ROS at 10 Hz, runs eight simulated seconds on Bekker–Wong soil and requires more than 0.5 m of forward displacement. The first hosted run measured 2.014 m of forward travel in 8.011 s. This exercises the Jazzy command relay. It does not check the Lyrical sensor bridge or the watchdog. To reproduce it on a ROS-equipped machine after building the plugin, stop other simulations on the same partition and run the following commands.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+uv run --locked python -m tools.ci_smoke ros
+```
+
+For a manual end-to-end check, run `gz topic -e -t /rover/wheel_speed` in another Jetty terminal while publishing the ROS commands. Confirm that the target becomes zero after the explicit stop. With the Jazzy relay, also stop a continuous wheel publisher without sending zero and observe the watchdog. Use `motion.csv` to distinguish a received command from actual displacement.

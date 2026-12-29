@@ -1,42 +1,42 @@
 {
-  "pose_error_ms": 1.000000000000112,
-  "head_clear": 38171,
-  "native": 35905,
-  "embree": 35880,
-  "matched": 35862,
-  "median_absolute_difference_m": 0.01670074462890625,
-  "p95_absolute_difference_m": 0.3131045997142792,
-  "within_5cm_fraction": 0.7160783001505772,
+  "pose_error_ms": 0.9999999999998899,
+  "head_clear": 38484,
+  "native": 36153,
+  "embree": 36131,
+  "matched": 36114,
+  "median_absolute_difference_m": 0.020192384719848633,
+  "p95_absolute_difference_m": 0.33447036147117615,
+  "within_5cm_fraction": 0.6782134352328737,
   "by_reference_range_m": {
     "0.5-5": {
-      "matched": 17468,
-      "median_m": 0.007779121398925781,
-      "p95_m": 0.026868486776947975,
-      "within_5cm_fraction": 0.994275246164415
+      "matched": 15241,
+      "median_m": 0.0077495574951171875,
+      "p95_m": 0.025615215301513672,
+      "within_5cm_fraction": 0.9970474378321632
     },
     "5-10": {
-      "matched": 9697,
-      "median_m": 0.03255939483642578,
-      "p95_m": 0.11316528171300888,
-      "within_5cm_fraction": 0.6949572032587398
+      "matched": 9997,
+      "median_m": 0.03030109405517578,
+      "p95_m": 0.10594520717859268,
+      "within_5cm_fraction": 0.7114134240272082
     },
     "10-20": {
-      "matched": 4421,
-      "median_m": 0.11696243286132812,
-      "p95_m": 0.4002809524536133,
-      "within_5cm_fraction": 0.2257407826283646
+      "matched": 5297,
+      "median_m": 0.11335468292236328,
+      "p95_m": 0.4110126495361328,
+      "within_5cm_fraction": 0.23994713989050406
     },
     "20-50": {
-      "matched": 3969,
-      "median_m": 0.18107986450195312,
-      "p95_m": 0.6693427562713623,
-      "within_5cm_fraction": 0.14058956916099774
+      "matched": 5259,
+      "median_m": 0.15718841552734375,
+      "p95_m": 0.6761560440063477,
+      "within_5cm_fraction": 0.17170564746149458
     },
     "50-170": {
-      "matched": 307,
-      "median_m": 0.5130729675292969,
-      "p95_m": 6.297047138214111,
-      "within_5cm_fraction": 0.05537459283387622
+      "matched": 320,
+      "median_m": 0.6706390380859375,
+      "p95_m": 26.695898056030273,
+      "within_5cm_fraction": 0.034375
     }
   }
 }

@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from lunar_sim.dem import PolarDEM, SITES
+from lunar_sim.dem import SITES, PolarDEM
 from lunar_sim.rover import CAMERAS
 from lunar_sim.world import Config
 from tools.compare_os1 import compare

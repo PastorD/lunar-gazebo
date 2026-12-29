@@ -1,27 +1,27 @@
 {
   "rolls": 0,
-  "photometric_pairs": 1,
-  "photometric_stamp_s": 0.20400000000000001,
+  "photometric_pairs": 2,
+  "photometric_stamp_s": 1.125,
   "images": {
     "stereo_left": {
       "width": 1280,
       "height": 720,
       "stamp_s": 1.2,
-      "nonzero_pixels": 443734
+      "nonzero_pixels": 439867
     },
     "stereo_right": {
       "width": 1280,
       "height": 720,
       "stamp_s": 1.2,
-      "nonzero_pixels": 444439
+      "nonzero_pixels": 440400
     }
   },
   "lidar_stamp_s": 1.2,
-  "pose_time_error_s": 0.001000000000000112,
+  "pose_time_error_s": 0.0009999999999998899,
   "grid": [
     128,
     1024
   ],
-  "valid": 35905,
-  "median_range_m": 5.120275020599365
+  "valid": 36153,
+  "median_range_m": 5.807422637939453
 }

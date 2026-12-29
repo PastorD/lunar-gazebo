@@ -10,8 +10,8 @@ import pytest
 
 from lunar_sim import dem
 from lunar_sim.photometry import MODELS
-from lunar_sim.rover import CAMERAS
 from lunar_sim.render import RaySensors, camera_rays, display, scan_rays, snapshot
+from lunar_sim.rover import CAMERAS
 from lunar_sim.terrain import Mesh
 from lunar_sim.world import Config, Scene
 
@@ -124,3 +124,32 @@ def test_mouton_rover(tmp_path, monkeypatch):
         cfg.aa = 1
         _, center = RaySensors(scene).camera("stereo_left")
         np.testing.assert_allclose(depth, center, equal_nan=True)
+
+
+def test_integrated_compute_image(tmp_path):
+    """EGL parity through the actual shadow and subpixel integration path."""
+    from lunar_sim.rover import Rover
+
+    v = np.array([[-10, -10, 0], [10, -10, 0], [0, 10, 0]], dtype=float)
+    cfg = Config(out=tmp_path, pitch=30, aa=2, width=64, disc_samples=3)
+    scene = SimpleNamespace(
+        cfg=cfg,
+        spawn_z=0.91,
+        rover=Rover(),
+        far=Mesh(v, np.array([[0, 1, 2]]), v[:, :2]),
+        window=SimpleNamespace(tiles={}),
+        sun=SimpleNamespace(direction=np.array([0.0, 0.8, 0.6])),
+    )
+    sensor = RaySensors(scene)
+    try:
+        cpu, depth = sensor.camera("stereo_left", models=MODELS)
+        cfg.backend = "gl"
+        compute, depth_gl = sensor.camera("stereo_left", models=MODELS)
+        assert np.isfinite(depth).sum() > 100
+        np.testing.assert_array_equal(depth, depth_gl)
+        assert (tmp_path / "renderer.txt").read_text().strip()
+        for model in MODELS:
+            assert np.max(cpu[model]) > 0
+            np.testing.assert_allclose(cpu[model], compute[model], atol=2e-5, rtol=1e-4)
+    finally:
+        sensor.close()
