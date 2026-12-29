@@ -64,7 +64,7 @@ uv run --locked python -m tools.compare_soil output/ci \
   --out output/rerun.json --map output/rerun.png
 ```
 
-Small timing and contact differences can accumulate along a drive. Use the archived run to reproduce the table exactly. Repeat across terrain seeds, slopes and wheel commands before drawing conclusions about another route.
+**Repeatability.** A [second CI run](https://github.com/PastorD/lunar-gazebo/actions/runs/52521295889) with the same settings reached 14.706 m east for rigid, 13.163 m for Bekker–Wong and 14.217 m for SCM at 18 s. All three endpoints were within 2 cm of the first run, and the 2–10 m speeds agreed to three decimal places. The [second time series](results/soil-repeat.json) checks repeatability on this terrain. Repeat across seeds, slopes and wheel commands before drawing conclusions about another route.
 
 ## Using the Gazebo systems
 

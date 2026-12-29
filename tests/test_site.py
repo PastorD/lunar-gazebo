@@ -1,5 +1,6 @@
 """Validate the static gallery and manual before publishing any Pages artifact."""
 
+import hashlib
 import json
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
@@ -31,6 +32,9 @@ class Page(HTMLParser):
 def test_field_guide(tmp_path):
     build(tmp_path)
     pages = {f.name: Page(f) for f in tmp_path.glob("*.html")}
+    for asset in ("site.js", "style.css"):
+        digest = hashlib.sha256((tmp_path / asset).read_bytes()).hexdigest()[:12]
+        assert all(f"{asset}?v={digest}" in p.refs for p in pages.values())
     assert set(pages) == {"index.html"} | {key + ".html" for key in GUIDES}
     for path, p in pages.items():
         for ref in p.refs:

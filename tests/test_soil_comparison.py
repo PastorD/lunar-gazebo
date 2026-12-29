@@ -35,6 +35,9 @@ def test_published_soil_data(tmp_path):
     assert actual["config"] == published["config"]
     assert actual["dem_sources"] == published["dem_sources"]
     assert actual["sector_m"] == published["sector_m"] == [2, 10]
+    repeat = json.loads((DOCS / "results/soil-repeat.json").read_text())
+    assert actual["config"] == repeat["config"]
+    assert actual["dem_sources"] == repeat["dem_sources"]
     doc = (DOCS / "soil.md").read_text()
     for mode in MODES:
         row = actual["models"][mode]
@@ -44,6 +47,10 @@ def test_published_soil_data(tmp_path):
         assert row.keys() == saved.keys()
         for key, value in row.items():
             assert saved[key] == pytest.approx(value, rel=1e-10)
+        second = repeat["models"][mode]
+        assert abs(second["east_m"][-1] - row["east_m"][-1]) < 0.02
+        assert f"{second['east_m'][-1]:.3f} m" in doc
+        assert round(second["sector_speed_m_s"], 3) == round(row["sector_speed_m_s"], 3)
         name = {"rigid": "Rigid", "bekker-wong": "Bekker–Wong", "scm": "SCM, 2 cm"}[mode]
         dt = row["exit_s"] - row["entry_s"]
         at_5s = row["time_s"].index(5)

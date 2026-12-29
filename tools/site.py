@@ -1,6 +1,7 @@
 """Build the portable static field guide from checked-in documentation and renders."""
 
 import argparse
+import hashlib
 import html
 import json
 import re
@@ -157,17 +158,26 @@ def guide(key):
 def build(out):
     out.mkdir(exist_ok=True, parents=True)
     (out / ".nojekyll").touch()
+    versions = {}
     for name in ("style.css", "site.js"):
         shutil.copyfile(ROOT / "web" / name, out / name)
+        versions[name] = hashlib.sha256((out / name).read_bytes()).hexdigest()[:12]
+
+    def write_page(filename, content):
+        # A returning visitor may have cached the previous gallery's script.
+        for name, digest in versions.items():
+            content = content.replace(f'="{name}"', f'="{name}?v={digest}"')
+        (out / filename).write_text(content)
+
     for name in ("images", "results"):
         (out / name).mkdir(exist_ok=True)
         for src in (ROOT / "docs" / name).iterdir():
             if src.suffix in (".png", ".json", ".zip"):
                 shutil.copyfile(src, out / name / src.name)
     records = json.loads((out / "images" / "gallery.json").read_text())
-    (out / "index.html").write_text(page("South pole gallery", gallery(records), "gallery"))
+    write_page("index.html", page("South pole gallery", gallery(records), "gallery"))
     for key in GUIDES:
-        (out / (key + ".html")).write_text(guide(key))
+        write_page(key + ".html", guide(key))
 
 
 def portable(out, dest):
