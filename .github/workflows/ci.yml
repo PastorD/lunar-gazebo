@@ -1,0 +1,105 @@
+name: Lunar simulator
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      hardware:
+        description: Run the physical GPU benchmark on a registered Linux GPU runner
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: lunar-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri libegl-mesa0
+      - run: uv sync --locked
+      - name: Photometry, compute shaders, Sun, terrain, materials, rover and ROS topics
+        run: uv run --locked python -m pytest -v
+      - name: Time all six models and check numerical agreement on EGL
+        run: uv run --locked python -m tools.benchmark_photo --allow-software --samples 65536 --repeat 5 --output output/benchmark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: software-photometry
+          path: output/benchmark.json
+  integration:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      UV_PYTHON: /usr/bin/python3
+      LUNAR_DEM_CACHE: /tmp/verified-lola
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_IP: 127.0.0.1
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install Gazebo Jetty, Mesa and build tools
+        run: |
+          apt-get update
+          apt-get install -y curl git ca-certificates build-essential cmake python3-dev
+          curl -fsSL --retry 4 https://packages.osrfoundation.org/gazebo.gpg -o /usr/share/keyrings/osrf.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/osrf.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable noble main' > /etc/apt/sources.list.d/gazebo.list
+          apt-get update
+          apt-get install -y gz-jetty libgl1-mesa-dri libegl-mesa0
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - name: Build systems and test wheel drop, both soil models and rocker coupling
+        run: |
+          uv run --locked cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(uv run --locked python -c 'import sys; print(sys.executable)')"
+          cmake --build build --parallel 2
+          uv run --locked ctest --test-dir build --output-on-failure
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/verified-lola
+          key: lola-${{ hashFiles('lunar_sim/dem.py') }}
+      - name: Fetch and verify DEMs, build a world and test all camera models
+        run: |
+          uv run --locked python -m tools.ci_smoke dem
+          uv run --locked python -m pytest -v tests/test_dem.py tests/test_sensors.py
+      - name: Exercise all contact modes and a rolling terrain transition
+        run: uv run --locked python -m tools.ci_smoke drive
+      - name: Test four native cameras, compute images and OS1 recast
+        run: uv run --locked python -m tools.ci_smoke sensors
+      - name: Drive from ROS 2 Jazzy and verify displacement in Gazebo
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          uv run --locked python -m tools.ci_smoke ros
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jetty-diagnostics
+          path: |
+            output/ci/*/*.json
+            output/ci/*/motion.csv
+            output/ci/sensors/*_live.png
+            output/ci/sensors/*_ogre.png
+            build/Testing/Temporary/LastTest.log
+  hardware:
+    if: github.event_name == 'workflow_dispatch' && inputs.hardware && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --locked python -m tools.benchmark_photo --output output/hardware.json
+      - run: uv run --locked python -m pytest -q tests/test_gpu.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hardware-photometry
+          path: output/hardware.json

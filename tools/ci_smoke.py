@@ -1,0 +1,154 @@
+"""Integration checks with real grids and the Jetty server from a built checkout."""
+
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from lunar_sim.dem import PolarDEM, SITES
+from lunar_sim.rover import CAMERAS
+from lunar_sim.world import Config
+from tools.compare_os1 import compare
+
+ROOT = Path("output/ci")
+CACHE = Path(os.environ.get("LUNAR_DEM_CACHE", Config.cache)).resolve()
+
+
+def data():
+    for site in ("mouton", "pole"):
+        for i in range(3):
+            try:
+                PolarDEM(*SITES[site], CACHE)
+                break
+            except OSError:
+                if i == 2:
+                    raise
+                time.sleep(3 * (i + 1))
+
+
+def argv(target, *args):
+    return [
+        sys.executable,
+        "-m",
+        "lunar_sim",
+        "run",
+        "--cache",
+        str(CACHE),
+        "--headless",
+        "--out",
+        str(target),
+        "--timeout",
+        "240",
+        "--quality",
+        "fast",
+        *args,
+    ]
+
+
+def drive():
+    for mode in ("rigid", "bekker-wong", "scm"):
+        d = ROOT / mode
+        duration = "18" if mode == "scm" else "3"
+        subprocess.run(
+            argv(d, "--soil", mode, "--speed", "0.86", "--physics-only", "--until", duration),
+            check=True,
+            timeout=300,
+        )
+        end = list(csv.DictReader((d / "motion.csv").read_text().splitlines()))[-1]
+        assert float(end["x_m"]) > 0.5 and np.isfinite(float(end["z_m"])), end
+        if mode != "rigid":
+            assert (d / "forces.csv").stat().st_size > 1000
+        if mode == "scm":
+            assert int(end["window_updates"]) >= 1 and float(end["x_m"]) > 8, end
+            assert (d / "tracks.csv").stat().st_size > 1000
+        print(mode, end, flush=True)
+
+
+def sensors():
+    d = ROOT / "sensors"
+    subprocess.run(
+        argv(
+            d,
+            "--soil",
+            "scm",
+            "--record",
+            "--backend",
+            "gl",
+            "--width",
+            "320",
+            "--cameras",
+            "all",
+            "--disc-samples",
+            "3",
+            "--until",
+            "1.5",
+        ),
+        check=True,
+        timeout=300,
+    )
+    result = json.loads((d / "run.json").read_text())
+    for name in CAMERAS:
+        assert result["images"][name]["nonzero_pixels"] > 1000
+        assert Image.open(d / f"{name}_ogre.png").size == (320, 180)
+        a = np.load(d / f"{name}_if.npy")
+        assert a.shape == (180, 320) and np.isfinite(a).all() and a.std() > 0.0001
+    assert (d / "renderer.txt").read_text().strip()
+    with np.load(d / "os1_live.npz") as scan:
+        assert scan["ranges_m"].shape == (128, 1024)
+        assert np.isclose(scan["stamp"], result["photometric_stamp_s"])
+    comparison = compare(d)
+    assert comparison["matched"] > 30000 and comparison["median_absolute_difference_m"] < 0.08, (
+        comparison
+    )
+    print(json.dumps(comparison, indent=2))
+
+
+def ros():
+    d = ROOT / "ros"
+    # Start with speed zero. Only a command that arrives through DDS and the
+    # Jetty relay can move the base more than half a metre on the spawn pad.
+    bridge = subprocess.Popen([sys.executable, "ros2/commands.py"])
+    pub = None
+    try:
+        pub = subprocess.Popen(
+            [
+                "ros2",
+                "topic",
+                "pub",
+                "--rate",
+                "10",
+                "/rover/wheel_speed",
+                "std_msgs/msg/Float64",
+                "{data: 1.1}",
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            argv(d, "--soil", "bekker-wong", "--physics-only", "--until", "8"),
+            check=True,
+            timeout=300,
+        )
+        assert bridge.poll() is None and pub.poll() is None
+        rows = list(csv.DictReader((d / "motion.csv").read_text().splitlines()))
+        assert float(rows[-1]["x_m"]) - float(rows[0]["x_m"]) > 0.5, rows[-1]
+        print("ROS command received", rows[-1])
+    finally:
+        for child in (pub, bridge):
+            if child is not None:
+                child.terminate()
+                child.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    jobs = {"dem": data, "drive": drive, "sensors": sensors, "ros": ros}
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("jobs", nargs="+", choices=jobs)
+    for job in p.parse_args().jobs:
+        jobs[job]()
