@@ -1,0 +1,127 @@
+"""Sensor conventions, grazing sunlight and an optional full PROMISE site test."""
+
+import os
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from lunar_sim import dem
+from lunar_sim.photometry import MODELS
+from lunar_sim.promise import CAMERAS
+from lunar_sim.render import RaySensors, camera_rays, display, scan_rays, snapshot
+from lunar_sim.terrain import Mesh
+from lunar_sim.world import Config, Scene
+
+
+def test_pinhole_enu_and_subpixels():
+    rays = camera_rays(64, np.pi / 2)
+    assert rays.shape == (36, 64, 3)
+    np.testing.assert_allclose(np.linalg.norm(rays, axis=-1), 1)
+    assert np.all(rays[0, 0] > 0)  # +x forward, +y left, +z up
+    np.testing.assert_allclose(rays[0, 0], rays[-1, -1] * [1, -1, -1])
+    shifted = camera_rays(64, np.pi / 2, (0.25, 0.25))
+    assert shifted[18, 32, 1] < rays[18, 32, 1] and shifted[18, 32, 2] < rays[18, 32, 2]
+
+
+def test_os1_uniform_grid():
+    rays = scan_rays(dict(columns=1024, channels=128, vertical_min_deg=-22, vertical_max_deg=22))
+    assert rays.shape == (128, 1024, 3)
+    np.testing.assert_allclose(np.linalg.norm(rays, axis=-1), 1)
+    np.testing.assert_allclose(np.degrees(np.arcsin(rays[[0, -1], 0, 2])), [-22, 22])
+    a = np.arctan2(rays[0, :, 1], rays[0, :, 0])
+    np.testing.assert_allclose(np.unwrap(a), np.arange(1024) * np.pi / 512)
+
+
+def test_tone_curve():
+    gray = display(np.array([-1, 0, 0.01, 0.1, 10.0, 1.0e8]))
+    assert gray.dtype == np.uint8 and gray[0] == gray[1] == 0 and gray[-1] == 255
+    assert np.all(np.diff(gray.astype(int)[1:]) > 0)
+
+
+def test_partial_disk_above_horizon():
+    # The central solar ray is parallel to an untextured horizontal surface.
+    v = np.array([[-10, -10, 0], [10, -10, 0], [0, 10, 0]], dtype=float)
+    scene = SimpleNamespace(
+        cfg=SimpleNamespace(yaw=0),
+        spawn_z=0,
+        rover=None,
+        far=Mesh(v, np.array([[0, 1, 2]]), v[:, :2]),
+        window=SimpleNamespace(tiles={}),
+        sun=SimpleNamespace(direction=np.array([1.0, 0.0, 0.0])),
+    )
+    sensor = RaySensors(scene)
+
+    def value(count):
+        ok, d, if_values = sensor._samples(
+            np.array([0.0, 0.0, 2.0]), np.array([[0.0, 0.0, -1.0]]), 64, ["lambert"], count
+        )
+        assert ok[0] and d[0] == pytest.approx(2)
+        return if_values["lambert"][0]
+
+    assert value(1) == 0
+    # Mean positive projected height of a disk of radius r is 2r/(3*pi).
+    assert value(127) == pytest.approx(0.12 * 2 * np.radians(0.2666) / (3 * np.pi), rel=0.04)
+
+
+@pytest.mark.skipif(
+    not all(os.getenv(k) for k in ("PROMISE_ROOT", "LUNAR_DEM_CACHE")),
+    reason="set PROMISE_ROOT and LUNAR_DEM_CACHE to run with local data",
+)
+def test_mouton_promise(tmp_path, monkeypatch):
+    def offline(*args, **kwargs):
+        pytest.fail("place ldem.img and site20.tif in LUNAR_DEM_CACHE")
+
+    monkeypatch.setattr(dem, "urlopen", offline)
+    cfg = Config(
+        promise=Path(os.environ["PROMISE_ROOT"]),
+        cache=Path(os.environ["LUNAR_DEM_CACHE"]),
+        out=tmp_path,
+        width=96,
+        aa=2,
+        quality="fast",
+        cameras=CAMERAS,
+        soil="scm",
+    )
+    scene = Scene(cfg)
+    assert scene.dem.datum == pytest.approx(6417.530734, abs=1e-4)
+    assert scene.rover.aperture().sum() == 38171
+    sdf = ET.parse(scene.build())
+    assert sdf.findtext("world/gravity") == "0 0 -1.62"
+    assert len(sdf.findall("world/model")) == len(scene.window.tiles) + 1
+    assert not sdf.findall(".//collision[@name='regolith_collision']")
+    assert sdf.findall(".//collision[@name='rock_collision']")
+    robot = ET.parse(tmp_path / "promise.urdf")
+    assert len(robot.findall(".//sensor[@type='camera']")) == 4
+    assert len(robot.findall(".//sensor[@type='gpu_lidar']")) == 1
+    assert len(robot.findall(".//plugin[@name='lunar::SoilSystem']/wheel")) == 6
+    assert snapshot(scene, MODELS, disc_samples=3) > 32000
+    with np.load(tmp_path / "os1.npz") as scan:
+        assert not np.isfinite(scan["ranges_m"][~scene.rover.aperture()]).any()
+        np.testing.assert_allclose(
+            np.linalg.norm(scan["xyz_sensor_m"], axis=-1),
+            scan["ranges_m"],
+            rtol=1e-6,
+            equal_nan=True,
+        )
+    with (
+        np.load(tmp_path / "stereo_left.npz") as left,
+        np.load(tmp_path / "stereo_right.npz") as right,
+    ):
+        assert np.linalg.norm(
+            left["world_from_camera"][:3, 3] - right["world_from_camera"][:3, 3]
+        ) == pytest.approx(0.4)
+        np.testing.assert_allclose(
+            left["world_from_optical"][:3, 2], left["world_from_camera"][:3, 0], atol=1e-10
+        )
+        for model in MODELS:
+            assert left[model].shape == (54, 96)
+            assert np.isfinite(left[model]).all() and left[model].max() > 0
+        assert not np.allclose(left["hapke"], right["hapke"])
+        assert not np.allclose(left["hapke"], left["lroc4"])
+        _, depth = RaySensors(scene).camera("stereo_left")
+        cfg.aa = 1
+        _, center = RaySensors(scene).camera("stereo_left")
+        np.testing.assert_allclose(depth, center, equal_nan=True)

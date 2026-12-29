@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -61,6 +63,7 @@ class Bridge:
         self.scan = None
         self.rolling = 0
         self.captures = 0
+        self.last_photo_s = None
         self.record = record
         self.publishers = {}
         self.ray = None
@@ -70,6 +73,8 @@ class Bridge:
         if not self.node.subscribe(Pose_V, "/world/lunar/dynamic_pose/info", self.pose):
             raise RuntimeError("Could not subscribe to Gazebo world poses")
         if scene.cfg.sensors:
+            if photometric:
+                self.ray_cloud = self.node.advertise("/lunar/os1/points", PointCloudPacked)
             self.cloud = self.node.advertise("/promise/os1/points_masked", PointCloudPacked)
             self.node.subscribe(LaserScan, "/promise/os1", self.on_scan)
             for name in scene.cfg.cameras:
@@ -92,7 +97,7 @@ class Bridge:
             head = base @ matrix(poses["head_pitch_link"])
             self.latest = (msg.header, base, head)
             stamp = msg.header.stamp
-            self.history.append((stamp.sec + stamp.nsec * 1.0e-9, head))
+            self.history.append((stamp.sec + stamp.nsec * 1.0e-9, head, base))
 
     def on_scan(self, msg):
         try:
@@ -137,11 +142,25 @@ class Bridge:
             flush=True,
         )
 
-    def render(self, header, head, samples):
-        if self.ray is None:
-            self.ray = RaySensors(self.scene)
+    def render(self, ray, header, head, samples):
+        # Use the same frozen scene and pose for the photometry and geometric lidar.
+        # This worker holds its own reference to the old meshes if the rover rolls.
+        ranges, xyz = ray.scan(head)
+        msg = point_message(xyz, header)
+        msg.header.ClearField("data")
+        msg.header.data.add(key="frame_id", value=[self.scene.rover.profile["frame"]])
+        self.ray_cloud.publish(msg)
+        if self.record:
+            np.savez_compressed(
+                self.scene.cfg.out / "os1_live.npz",
+                ranges_m=ranges,
+                xyz_sensor_m=xyz,
+                world_from_lidar=ray.pose("os1_rev8", head),
+                world_from_head=head,
+                stamp=header.stamp.sec + header.stamp.nsec * 1e-9,
+            )
         for name, (linear_pub, display_pub) in self.publishers.items():
-            frames, _ = self.ray.camera(name, head, disc_samples=samples)
+            frames, _ = ray.camera(name, head, disc_samples=samples)
             value = frames[self.scene.cfg.model]
             gray = display(value)
             for pub, im, fmt in [
@@ -161,23 +180,30 @@ class Bridge:
             if self.record:
                 Bitmap.fromarray(gray).save(self.scene.cfg.out / f"{name}_live.png")
                 np.save(self.scene.cfg.out / f"{name}_if.npy", value)
+        self.last_photo_s = header.stamp.sec + header.stamp.nsec * 1e-9
         self.captures += 1
 
     def save(self):
         out = self.scene.cfg.out
-        results = dict(rolls=self.rolling, photometric_pairs=self.captures, images={})
+        results = dict(
+            rolls=self.rolling,
+            photometric_pairs=self.captures,
+            photometric_stamp_s=self.last_photo_s,
+            images={},
+        )
         for name, msg in self.images.copy().items():
             data = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, 3)
             Bitmap.fromarray(data).save(out / f"{name}_ogre.png")
             results["images"][name] = dict(
                 width=msg.width,
                 height=msg.height,
+                stamp_s=msg.header.stamp.sec + msg.header.stamp.nsec * 1e-9,
                 nonzero_pixels=int(np.count_nonzero(data.max(axis=2))),
             )
-        if self.scan is not None:
+        if self.scan is not None and self.history:
             r, xyz, t = self.scan
             # Jetty LaserScan.world_pose can be parent-relative. Match simulation timestamps.
-            time_s, head = min(list(self.history), key=lambda q: abs(q[0] - t))
+            time_s, head, base = min(list(self.history), key=lambda q: abs(q[0] - t))
             np.savez_compressed(
                 out / "os1_gazebo.npz",
                 ranges_m=r,
@@ -186,7 +212,9 @@ class Bridge:
                 stamp=t,
                 pose_stamp=time_s,
                 world_from_head=head,
+                world_from_base=base,
             )
+            results["lidar_stamp_s"] = t
             results["pose_time_error_s"] = abs(time_s - t)
             results.update(
                 grid=list(r.shape),
@@ -196,10 +224,14 @@ class Bridge:
         (out / "run.json").write_text(json.dumps(results, indent=2) + "\n")
         return results
 
-    def loop(self, process, rate, samples, until, timeout):
+    def loop(self, process, pool, rate, samples, until, timeout):
+        rendering = None
         start = time.monotonic()
         last = last_render = -1.0e9
         while process.poll() is None:
+            if rendering is not None and rendering.done():
+                rendering.result()
+                rendering = None
             if self.failure:
                 raise self.failure
             if (timeout and time.monotonic() - start > timeout) or (
@@ -222,11 +254,20 @@ class Bridge:
             last = t
             self.log.write(f"{t},{x},{y},{z},{self.rolling}\n")
             self.refresh(x, y)
-            if self.publishers and (t - last_render >= 1 / rate):
-                self.render(header, head, samples)
+            if self.publishers and rendering is None and (t - last_render >= 1 / rate):
+                if self.ray is None:
+                    self.ray = RaySensors(self.scene)
+                # Back pressure drops obsolete poses instead of queuing unbounded images.
+                rendering = pool.submit(self.render, self.ray, header, head, samples)
                 last_render = t
             if until and t >= until:
+                # The last exposure can be expensive. Stop motion before draining the worker.
+                self.request("control", WorldControl(pause=True))
+                if rendering is not None:
+                    rendering.result()
                 return
+        if rendering is not None:
+            rendering.result()
         if process.returncode or (until and last < until):
             raise RuntimeError(f"Gazebo stopped early (exit {process.returncode})")
 
@@ -251,18 +292,26 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
         cmd.extend(["-s", "--headless-rendering"])
     if "LUNAR_SERVER_ZENOH" in env:
         env["GZ_TRANSPORT_ZENOH_CONFIG_OVERRIDE"] = env["LUNAR_SERVER_ZENOH"]
-    process = subprocess.Popen([*cmd, "-r", str(world)], env=env)
+    process = subprocess.Popen([*cmd, "-r", str(world)], env=env, start_new_session=True)
     bridge = None
     try:
         bridge = Bridge(scene, rate > 0, record)
-        bridge.loop(process, rate, disc_samples, until, timeout)
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="lunar-sensors") as pool:
+            bridge.loop(process, pool, rate, disc_samples, until, timeout)
     finally:
         if process.poll() is None:
-            process.terminate()
+            # The gz sim launcher can own both a GUI and a server child.
+            try:
+                os.killpg(process.pid, signal.SIGINT)
+            except ProcessLookupError:
+                pass
             try:
                 process.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                process.kill()
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 process.wait()
         if bridge is not None:
             bridge.log.close()

@@ -16,12 +16,18 @@ def unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1.0e-20)
 
 
-def camera_rays(width, fov):
+def camera_rays(width, fov, offset=(0.0, 0.0)):
     height = round(width * 9 / 16)
     y, x = np.mgrid[:height, :width]
     f = width * 0.5 / np.tan(0.5 * fov)
     return unit(
-        np.dstack((np.full_like(x, f, dtype=float), width / 2 - x - 0.5, height / 2 - y - 0.5))
+        np.dstack(
+            (
+                np.full_like(x, f, dtype=float),
+                width / 2 - x - 0.5 - offset[0],
+                height / 2 - y - 0.5 - offset[1],
+            )
+        )
     )
 
 
@@ -126,7 +132,7 @@ class RaySensors:
         ranges[mask] = r
         return ranges, (ranges[..., None] * rays).astype("f")
 
-    def _samples(self, origin, rays, width, disc_samples):
+    def _samples(self, origin, rays, width, models, disc_samples):
         hit = _query(self.world, np.broadcast_to(origin, rays.shape), rays)
         good = hit["geomID"] >= 0
         distance = np.where(good, hit["tfar"], np.nan)
@@ -166,7 +172,7 @@ class RaySensors:
             )
         # One center ray or a uniform-area, deterministic golden-angle solar disk.
         # Terrain shadows are resolved independently at every surface intersection.
-        visible = np.zeros(len(points))
+        radiance = {m: np.zeros(len(points)) for m in models}
         offsets = points + face * np.maximum(2.0e-4, 2.0e-6 * distance[good, None])
         b = unit(np.cross(self.sun, [0.0, 0.0, 1.0]))
         for i in range(disc_samples):
@@ -177,10 +183,19 @@ class RaySensors:
             if np.any(front):
                 starts = offsets[front]
                 shadow = _query(self.world, starts, np.broadcast_to(light, starts.shape))
-                visible[front] += (shadow["geomID"] < 0) / disc_samples
-        return good, distance, normals, albedo, visible
+                lit = np.flatnonzero(front)[shadow["geomID"] < 0]
+                if lit.size:
+                    view = -rays[good][lit]
+                    for model in models:
+                        radiance[model][lit] += (
+                            shade(normals[lit], light, view, model, relative_albedo=albedo[lit])
+                            / disc_samples
+                        )
+        return good, distance, radiance
 
-    def camera(self, name, head=None, *, models=None, disc_samples=1):
+    def camera(self, name, head=None, *, models=None, disc_samples=None):
+        if disc_samples is None:
+            disc_samples = self.scene.cfg.disc_samples
         if disc_samples < 1:
             raise ValueError("provide at least one disk sample")
         cfg = self.scene.cfg
@@ -188,22 +203,37 @@ class RaySensors:
         pose = self.pose(name, head)
         fov = float(self.rover.sensors[name].findtext("camera/horizontal_fov"))
         grid = camera_rays(cfg.width, fov)
-        rays = grid.reshape(-1, 3) @ pose[:3, :3].T
-        frames = {m: np.zeros(len(rays), "f") for m in models}
-        ranges = np.full(len(rays), np.nan, "f")
-        for a in range(0, len(rays), 131072):
-            sl = slice(a, a + 131072)
-            valid, d, n, albedo, vis = self._samples(pose[:3, 3], rays[sl], cfg.width, disc_samples)
-            ranges[sl] = d
-            for m in models:
-                frames[m][sl][valid] = shade(
-                    n, self.sun, -rays[sl][valid], m, relative_albedo=albedo, visibility=vis
+        primary = grid.reshape(-1, 3) @ pose[:3, :3].T
+        frames = {m: np.zeros(len(primary), "f") for m in models}
+        ranges = np.full(len(primary), np.nan, "f")
+        aa = cfg.aa
+        # Depth always measures the centre ray. Average linear I/F before encoding.
+        if aa % 2 == 0:
+            hit = _query(self.world, np.broadcast_to(pose[:3, 3], primary.shape), primary)
+            valid = hit["geomID"] >= 0
+            ranges[valid] = hit["tfar"][valid]
+        for row, col in np.ndindex(aa, aa):
+            offset = ((col + 0.5) / aa - 0.5, (row + 0.5) / aa - 0.5)
+            center = offset == (0.0, 0.0)
+            rays = (
+                primary
+                if center
+                else camera_rays(cfg.width, fov, offset).reshape(-1, 3) @ pose[:3, :3].T
+            )
+            for a in range(0, len(rays), 131072):
+                sl = slice(a, a + 131072)
+                valid, d, values = self._samples(
+                    pose[:3, 3], rays[sl], cfg.width, models, disc_samples
                 )
+                if center:
+                    ranges[sl] = d
+                for m in models:
+                    frames[m][sl][valid] += values[m] / (aa * aa)
         shape = grid.shape[:2]
         return {k: v.reshape(shape) for k, v in frames.items()}, ranges.reshape(shape)
 
 
-def snapshot(scene, models=None, disc_samples=1):
+def snapshot(scene, models=None, disc_samples=None):
     sensors = RaySensors(scene)
     out = scene.cfg.out
     ranges, xyz = sensors.scan()
@@ -216,7 +246,12 @@ def snapshot(scene, models=None, disc_samples=1):
     for name in scene.cfg.cameras:
         frames, dist = sensors.camera(name, models=models, disc_samples=disc_samples)
         np.savez_compressed(
-            out / f"{name}.npz", range_m=dist, world_from_camera=sensors.pose(name), **frames
+            out / f"{name}.npz",
+            range_m=dist,
+            world_from_camera=sensors.pose(name),
+            world_from_optical=sensors.pose(name)
+            @ transform([0, 0, 0], [-np.pi / 2, 0, -np.pi / 2]),
+            **frames,
         )
         for key, image in frames.items():
             Image.fromarray(display(image)).save(out / f"{name}_{key}.png")

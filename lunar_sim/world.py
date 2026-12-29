@@ -30,6 +30,8 @@ class Config:
     model: str = "hapke"
     speed: float = 0.0
     width: int = 640
+    aa: int = 1
+    disc_samples: int = 1
     yaw: float = 0.0
     clear_radius: float = 2.4
     cameras: tuple = CAMERAS[:2]
@@ -39,6 +41,8 @@ class Config:
     def __post_init__(self):
         if not (1 <= self.radius_km <= 150 and 64 <= self.width <= 2048 and abs(self.speed) <= 1):
             raise ValueError("use a 1–150 km radius, 64–2048 pixels and ±1 m/s or less")
+        if self.aa not in (1, 2, 3):
+            raise ValueError("choose a 1, 2 or 3 sample grid per pixel axis")
         if self.soil not in ("rigid", "bekker-wong", "scm"):
             raise ValueError("invalid contact method")
         self.out = self.out.resolve()

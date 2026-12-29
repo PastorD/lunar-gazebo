@@ -61,6 +61,9 @@ def parser():
         default=1,
         help="shadow rays per hit, use 7 or more for penumbrae",
     )
+    p.add_argument(
+        "--aa", type=int, choices=[1, 2, 3], default=1, help="photometric subpixel grid per axis"
+    )
     p.add_argument("--compare", action="store_true", help="output every model in a single snapshot")
     p.add_argument("--width", type=int, default=640, help="camera width in pixels (16:9)")
     p.add_argument(
@@ -118,6 +121,8 @@ def main():
         model=a.model,
         speed=a.speed,
         width=a.width,
+        aa=a.aa,
+        disc_samples=a.disc_samples,
         yaw=a.yaw,
         clear_radius=a.clear_radius,
         cameras=CAMERAS[: {"left": 1, "stereo": 2, "all": 4}[a.cameras]],

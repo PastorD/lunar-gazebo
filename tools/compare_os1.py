@@ -17,7 +17,8 @@ def compare(out):
     record = np.load(out / "os1_gazebo.npz")
     scene = Scene(Config(**config))
     head = record["world_from_head"]
-    scene.update(*head[:2, 3], export=False)
+    base = record.get("world_from_base", head)
+    scene.update(*base[:2, 3], export=False)
     reference, _ = RaySensors(scene).scan(head)
     actual = record["ranges_m"]
     clear = scene.rover.aperture()
@@ -36,6 +37,26 @@ def compare(out):
         median_absolute_difference_m=float(np.median(err)),
         p95_absolute_difference_m=float(np.percentile(err, 95)),
         within_5cm_fraction=float(np.mean(err < 0.05)),
+    )
+    # Bin by reference range to separate near-ground agreement from the
+    # more distant, grazing rays. Keep per-beam residuals for inspection.
+    report["by_reference_range_m"] = {}
+    for lo, hi in [(0.5, 5), (5, 10), (10, 20), (20, 50), (50, 170)]:
+        use = both & (reference >= lo) & ((reference < hi) if hi < 170 else (reference <= hi))
+        delta = np.abs(actual[use] - reference[use])
+        if delta.size:
+            report["by_reference_range_m"][f"{lo}-{hi}"] = dict(
+                matched=int(delta.size),
+                median_m=float(np.median(delta)),
+                p95_m=float(np.percentile(delta, 95)),
+                within_5cm_fraction=float(np.mean(delta < 0.05)),
+            )
+    np.savez_compressed(
+        out / "os1_residuals.npz",
+        reference_m=reference,
+        gazebo_minus_reference_m=actual - reference,
+        matched=both,
+        aperture=clear,
     )
     (out / "os1_comparison.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
