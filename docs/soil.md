@@ -50,6 +50,10 @@ The deformable models provided nearly the same **mean vertical support** over th
 
 The gaps at 3.00–3.26 m on the left and 8.48–8.74 m on the right also appear in the wheel data. All 20 left and 19 right wheel-centre samples in those ranges recorded zero active soil columns. The soil log alone cannot distinguish a wheel supported by a rock from a wheel in the air.
 
+### Running with loose rocks
+
+A [second set of Jetty drives](https://github.com/PastorD/lunar-gazebo/actions/runs/52571439492/job/162664299309) used cubic DEM sampling and the [new rock contacts](terrain.md#rock-contact-and-motion) at the same site, seed and speed. After 18 simulated seconds, the rover was 15.016 m east with rigid contact, 13.435 m with Bekker–Wong and 14.421 m with SCM. The archived chart above retains the original bilinear terrain and embedded stones. Both surface slopes and rock support changed between runs. The difference cannot be attributed to either change alone. The [controlled wheel drop](validation.md#rock-contact-test) isolates the effect of striking a loose stone.
+
 ### Reproduce the comparison
 
 Download the [raw simulation logs and scene settings](results/soil-traverse.zip) or [derived measurements and time series](results/soil-traverse.json). The archive contains the original motion logs, configuration and DEM checksums for all three runs, both soft-contact force logs and the SCM track snapshot. To recalculate from the checked-in logs, run the following from the repository root. The optional map uses DejaVu Sans (`fonts-dejavu-core` on Ubuntu).

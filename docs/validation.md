@@ -125,6 +125,8 @@ The [Jetty fixture](../tools/rock_contact.py) exercises contact independently of
 | Fixed 1 m boulder | The wheel descends and stays above 0.5 m, clear of the bare ground. |
 | Bare terrain | The rigid wheel settles at one radius above ground. With SCM masks and the soil plugin deliberately absent, the wheel passes through the stone support surface. |
 
+In the [measured Jetty run](https://github.com/PastorD/lunar-gazebo/actions/runs/52571439492/job/162664299309), the off-centre hit pushed the stone **17.68 cm** along the east axis. The other stone settled only **0.52 mm** vertically. The wheel over the fixed boulder reached a minimum axle height of **92.51 cm**, compared with **26.00 cm** on bare rigid ground. Both contact masks gave the same rock measurements to the precision shown. Those numbers describe this drop geometry and do not predict how far a driven wheel will push a stone.
+
 The last check isolates the collision filter. The regular drive tests exercise the soft-soil plugin with all six wheels. Run the fixture separately on a Jetty installation with the same Python bindings used for `lunar run`.
 
 ```bash
