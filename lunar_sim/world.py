@@ -23,6 +23,7 @@ from .terrain import (
     merge_rocks,
     placed_mesh,
 )
+from .tracks import Tracks
 
 
 @dataclass
@@ -57,7 +58,7 @@ class Config:
         if self.backend not in ("cpu", "gpu", "gl"):
             raise ValueError("invalid photometric backend")
         if abs(self.pitch) > 35:
-            raise ValueError("snapshot head pitch must be within ±35 degrees")
+            raise ValueError("head pitch must be within ±35 degrees")
         if self.aa not in (1, 2, 3):
             raise ValueError("choose a 1, 2 or 3 sample grid per pixel axis")
         if self.soil not in ("rigid", "bekker-wong", "scm"):
@@ -107,11 +108,15 @@ def tag(parent, key, value):
     ET.SubElement(parent, key).text = str(value)
 
 
-def _visual(link, name, kind, mesh, out, distant=False):
+def _visual(link, name, kind, mesh, out, distant=False, *, original=None, label=None):
     if not np.isfinite(mesh.vertices).all():
         raise ValueError("local window is outside LOLA coverage")
-    uri = mesh.write_obj(out / f"{name}_{kind}.obj").as_uri()
-    visual = ET.SubElement(link, "visual", name=kind)
+    label = label or kind
+    path = out / f"{original or name}_{label}.obj"
+    if not original:
+        mesh.write_obj(path)
+    uri = path.as_uri()
+    visual = ET.SubElement(link, "visual", name=label)
     geom = ET.SubElement(visual, "geometry")
     tag(ET.SubElement(geom, "mesh"), "uri", uri)
     tag(visual, "cast_shadows", "false" if distant else "true")
@@ -121,7 +126,7 @@ def _visual(link, name, kind, mesh, out, distant=False):
         tag(material, "specular", "0 0 0 1")
     else:
         # OGRE2 multiplies the sampled albedo by the material's diffuse tint.
-        tag(material, "diffuse", "1 1 1 1")
+        tag(material, "diffuse", (f"{mesh.albedo_scale:g} " * 3) + "1")
         tag(material, "ambient", "1 1 1 1")
         pbr = ET.SubElement(ET.SubElement(material, "pbr"), "metal")
         tag(pbr, "metalness", 0)
@@ -158,6 +163,17 @@ def terrain_model(name, surfaces, out, soil, distant=False):
     return model
 
 
+def _surface_model(name, meshes, original, out):
+    """Replace only visuals. The wheel solver and rock support keep their reference."""
+    model = ET.Element("model", name=name)
+    tag(model, "static", "true")
+    link = ET.SubElement(model, "link", name="surface")
+    for i, mesh in enumerate(meshes):
+        label = f"regolith_{i}" if i else "regolith"
+        _visual(link, name, "regolith", mesh, out, original=original, label=label)
+    return model
+
+
 def loose_model(name, body, out):
     """One free lunar-gravity rigid body, with its own local visual and inertia."""
     model = ET.Element("model", name=name)
@@ -183,11 +199,11 @@ def loose_model(name, body, out):
 
 
 class Scene:
-    def __init__(self, cfg):
+    def __init__(self, cfg, *, dem=None):
         self.cfg = cfg
         self.rover = Rover()
         self.sun = sun_position(cfg.lat, cfg.lon, cfg.hour, cfg.season)
-        self.dem = PolarDEM(cfg.lat, cfg.lon, cfg.cache, cfg.fine)
+        self.dem = dem if dem is not None else PolarDEM(cfg.lat, cfg.lon, cfg.cache, cfg.fine)
         self.terrain = Terrain(self.dem, seed=cfg.seed, clear_radius=cfg.clear_radius)
         levels = {
             "fast": (Level(8, 64, 2), Level(16, 32, 2), Level(32, 32, 2)),
@@ -197,6 +213,7 @@ class Scene:
         # In fine mode the intermediate coverage is 8, 16, 32, 64 metres.
         self.window = RollingWindow(self.terrain, levels=levels[cfg.quality])
         self.models = {}
+        self.tracks = None
         self.loose_rocks = {}
         self.parked = {}
         self._rock_center = None
@@ -206,7 +223,22 @@ class Scene:
         self.spawn_z = float(self.terrain.height(0.0, 0.0)) + 0.91
         self.cfg.out.mkdir(exist_ok=True, parents=True)
 
+    def enable_tracks(self, snapshot=None):
+        """Call before the first update. Never inherit a previous session's tracks."""
+        if self.cfg.soil != "scm" or self.window.tiles:
+            raise ValueError("Enable tracks on a fresh SCM scene")
+        path = self.cfg.out / "deformation.bin"
+        if snapshot is None:
+            path.unlink(missing_ok=True)
+            self.tracks = Tracks(path)
+        else:
+            self.tracks = Tracks(None)
+            self.tracks.load(snapshot)
+
     def needs_update(self, x, y):
+        return self._rolling(x, y) or (self.tracks is not None and self.tracks.pending())
+
+    def _rolling(self, x, y):
         return self.window.needs_update(x, y) or (
             self.cfg.stream_rocks
             and (self._rock_center is None or np.hypot(*(self._rock_center - (x, y))) >= 2)
@@ -306,6 +338,7 @@ class Scene:
         """One generation step. Export returns XML elements ready for UserCommands."""
         if not self.needs_update(x, y):
             return [], []
+        rolling = self._rolling(x, y)
         old = self.window.bounds
         added, removed = self.window.update(x, y)
         new = {}
@@ -317,7 +350,17 @@ class Scene:
                     self.cfg.out,
                     self.cfg.soil,
                 )
-        self._update_rocks(x, y, new, removed, export)
+                if self.tracks:
+                    link = new[tile.name].find("link")
+                    link.remove(link.find("visual[@name='regolith']"))
+        if self.tracks:
+            surfaces, expired = self.tracks.sync(self.window.tiles)
+            removed.extend(expired)
+            if export:
+                for key, (meshes, original) in surfaces.items():
+                    new[key] = _surface_model(key, meshes, original, self.cfg.out)
+        if rolling:
+            self._update_rocks(x, y, new, removed, export)
         if self.window.bounds != old or self.far_name is None:
             self.far = backdrop(self.window, self.cfg.radius_km * 1000, self.cfg.quality == "fast")
             if self.far_name:
@@ -398,6 +441,7 @@ class Scene:
         tag(scene, "ambient", "0 0 0 1")
         tag(scene, "background", "0 0 0 1")
         tag(scene, "shadows", "true")
+        tag(scene, "grid", "false")
         systems = [
             ("physics", "Physics"),
             ("user-commands", "UserCommands"),
@@ -412,13 +456,14 @@ class Scene:
             if cls == "Sensors":
                 tag(plugin, "render_engine", "ogre2")
         sun = ET.SubElement(world, "light", type="directional", name="sun")
+        tag(sun, "visualize", "false")  # Hide the light icon at the rover origin.
         tag(sun, "cast_shadows", "true")
         tag(sun, "direction", " ".join(map(str, -self.sun.direction)))
         tag(sun, "diffuse", "1 1 1 1")
         tag(sun, "specular", "1 1 1 1")
         tag(sun, "intensity", 5 * self.visibility)
         world.extend(self.models.values())
-        path = self.rover.write(c.out, c.soil, c.speed, c.cameras, c.width, c.sensors)
+        path = self.rover.write(c.out, c.soil, c.speed, c.cameras, c.width, c.sensors, c.pitch)
         robot = ET.SubElement(world, "include")
         tag(robot, "uri", path.as_uri())
         tag(robot, "name", "rover")

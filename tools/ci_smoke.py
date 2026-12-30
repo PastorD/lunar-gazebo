@@ -105,6 +105,7 @@ def sensors():
         timeout=300,
     )
     result = json.loads((d / "run.json").read_text())
+    assert result["surface_updates"] > 0
     for name in CAMERAS:
         assert result["images"][name]["nonzero_pixels"] > 1000
         assert Image.open(d / f"{name}_ogre.png").size == (320, 180)

@@ -68,6 +68,9 @@ class Bridge:
         self.images = {}
         self.scan = None
         self.rolling = 0
+        self.retired = deque()
+        self.surface_updates = 0
+        self.committed_surface = b""
         self.captures = 0
         self.last_photo_s = None
         self.record = record
@@ -116,7 +119,8 @@ class Bridge:
             )
             xyz = r[..., None] * self.directions
             self.cloud.publish(point_message(xyz, msg.header))
-            self.scan = (r, xyz, msg.header.stamp.sec + msg.header.stamp.nsec * 1.0e-9)
+            stamp = msg.header.stamp.sec + msg.header.stamp.nsec * 1.0e-9
+            self.scan = (r, xyz, stamp, self.committed_surface)
         except Exception as exc:
             self.failure = exc
 
@@ -144,13 +148,28 @@ class Bridge:
             self.request("remove/blocking", Entity(name=name, type=Entity.MODEL))
         if rolling:
             self.rolling += 1
+        if self.scene.tracks:
+            self.committed_surface = self.scene.tracks.raw
+            if any(m.get("name").startswith("surface_") for m in added):
+                self.surface_updates += 1
+        # The GUI can open an OBJ asynchronously. Give retired, revision-specific
+        # mesh files a grace period. Never remove the original support geometry.
+        now = time.monotonic()
+        for name in removed:
+            if name.startswith("surface_"):
+                self.retired.append((now, name))
+        while self.retired and now - self.retired[0][0] > 15:
+            _, name = self.retired.popleft()
+            for file in self.scene.cfg.out.glob(f"{name}_regolith*.obj"):
+                file.unlink(missing_ok=True)
         if added or removed:
             self.ray = None
         self.request("control", WorldControl(pause=False))
-        print(
-            f"Rolled to {x:.1f}, {y:.1f} m. Loaded {len(added)}, removed {len(removed)}.",
-            flush=True,
-        )
+        if rolling:
+            print(
+                f"Rolled to {x:.1f}, {y:.1f} m. Loaded {len(added)}, removed {len(removed)}.",
+                flush=True,
+            )
 
     def render(self, ray, header, head, rocks, samples):
         # Use the same frozen scene and pose for the photometry and geometric lidar.
@@ -198,6 +217,7 @@ class Bridge:
         out = self.scene.cfg.out
         results = dict(
             rolls=self.rolling,
+            surface_updates=self.surface_updates,
             photometric_pairs=self.captures,
             photometric_stamp_s=self.last_photo_s,
             images={},
@@ -212,13 +232,14 @@ class Bridge:
                 nonzero_pixels=int(np.count_nonzero(data.max(axis=2))),
             )
         if self.scan is not None and self.history:
-            r, xyz, t = self.scan
+            r, xyz, t, surface = self.scan
             # Jetty LaserScan.world_pose can be parent-relative. Match simulation timestamps.
             time_s, head, base, rocks = min(list(self.history), key=lambda q: abs(q[0] - t))
             rocks = self.scene.observed_rock_poses(rocks)
             np.savez_compressed(
                 out / "os1_gazebo.npz",
                 ranges_m=r,
+                deformation=np.frombuffer(surface, dtype="u1"),
                 xyz_sensor_m=xyz,
                 world_from_lidar=head @ self.scene.rover.sensor_in_head("os1_rev8"),
                 stamp=t,

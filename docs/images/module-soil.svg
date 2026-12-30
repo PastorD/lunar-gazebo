@@ -164,5 +164,5 @@
   <text x="1142" y="733" class="strong" text-anchor="end">14.199 m</text>
   <path d="M32 782L1168 782" fill="none" stroke="#3b5062" stroke-width="1.5"/>
   <text x="33" y="822" class="strong" text-anchor="start">Rocks collide in every mode.</text>
-  <text x="1165" y="822" class="hint" text-anchor="end">SCM ruts affect contact. The visible mesh stays unchanged.</text>
+  <text x="1165" y="822" class="hint" text-anchor="end">SCM ruts affect contact, the viewport and sensor images.</text>
 </svg>

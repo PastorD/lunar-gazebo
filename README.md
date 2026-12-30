@@ -38,7 +38,7 @@ Gold dots mark the defaults for `lunar run`. Select the diagram to see it at ful
 |---|---|---|
 | Quick navigation and native cameras | `--quality fast --soil rigid` | `--photo-hz 0` keeps native PBR and GPU lidar |
 | Run a traction study | `--quality standard --soil bekker-wong` | `--physics-only` skips all sensors |
-| Drive in existing wheel tracks | `--quality standard --soil scm` | Use `forces.csv` and `tracks.csv` for sinkage |
+| Drive in existing wheel tracks | `--quality standard --soil scm` | [See and measure the ruts](docs/soil.md#visible-tire-tracks) |
 | Check backscatter at low Sun | `--quality fine` | `snapshot --model hapke --disc-samples 7 --aa 2` |
 | Compare all six reflectance laws | Hold pose, time, seed and terrain fixed | `snapshot --compare` shares surface intersections |
 
@@ -168,6 +168,17 @@ gz topic -t /rover/wheel_speed -m gz.msgs.Double -p 'data: 0.0'
 
 The steering topics follow `/rover/front_left_steer_joint/position` for all four corners. This is direct joint control. The user must coordinate steering and wheel speeds for a maneuver. The passive rocker differential uses a spring constraint between the opposing arms. The model uses a 0.26 m wheel radius.
 
+### See the wheel tracks
+
+Reverse with the head pitched down to keep the tracks in view. This uses the SCM solver and updates both the Gazebo viewport and the onboard cameras. The default `rigid` mode leaves no marks.
+
+```bash
+uv run --locked lunar run --soil scm --quality fast --speed -0.85 --pitch 28 \
+  --cameras left --record --out output/tracks
+```
+
+See the [crater crossing](docs/soil.md#when-a-wheel-crosses-a-crater) for the camera images and measured left and right wheel loads.
+
 ## Sensor outputs
 
 | Topic | Type and meaning |
@@ -202,7 +213,7 @@ The [coverage report](https://github.com/PastorD/lunar-gazebo/blob/badges/covera
 
 ## Scope
 
-This is a research simulator. Measured relief underlies synthetic hazards. The soil coefficients and optical presets are starting estimates. SCM leaves persistent depressions in the contact model and CSV output. The visual mesh stays undeformed. The optional ray tracer sees terrain, fixed boulders and moving rocks. It excludes the rover and unrelated moving objects. The OS1 profile models geometric returns and a mast aperture. It omits device-specific beam calibration and packet timing. See [data and attribution](NOTICE.md).
+This is a research simulator. Measured relief underlies synthetic hazards. The soil coefficients and optical presets are starting estimates. Live SCM runs show [load-dependent tire tracks](docs/soil.md#visible-tire-tracks) in the Gazebo viewport, native sensors and photometric cameras. The optional ray tracer sees terrain, fixed boulders and moving rocks. It excludes the rover and unrelated moving objects. The OS1 profile models geometric returns and a mast aperture. It omits device-specific beam calibration and packet timing. See [data and attribution](NOTICE.md).
 
 ## License
 

@@ -54,7 +54,7 @@ def parser():
         help="photometry via NumPy, hardware OpenGL compute, or OpenGL allowing software",
     )
     p.add_argument(
-        "--pitch", type=float, default=0, help="snapshot head pitch in degrees, positive down (±35)"
+        "--pitch", type=float, default=0, help="initial head pitch in degrees, positive down (±35)"
     )
     p.add_argument("--model", choices=MODELS, default="hapke", help="ray-traced camera response")
     p.add_argument(
@@ -101,8 +101,6 @@ def parser():
 def main():
     p = parser()
     a = p.parse_args()
-    if a.pitch and a.action != "snapshot":
-        p.error("--pitch is for snapshots. Use the head pitch joint to control a live rover")
     if a.compare and a.action != "snapshot":
         p.error("--compare requires snapshot")
     if a.physics_only and (a.record or a.action == "snapshot"):
@@ -149,6 +147,8 @@ def main():
         valid = snapshot(s, MODELS if a.compare else None, a.disc_samples)
         print(f"{valid} valid OS1 beams, images and arrays in {cfg.out}")
         return
+    if a.action == "run" and cfg.soil == "scm" and (cfg.sensors or not a.headless):
+        s.enable_tracks()
     file = s.build()
     print(f"World written to {file}", flush=True)
     if a.action == "run":

@@ -104,6 +104,8 @@ jobs:
           uv run --locked cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(uv run --locked python -c 'import sys; print(sys.executable)')"
           cmake --build build --parallel 2
           uv run --locked ctest --test-dir build --output-on-failure
+      - name: Check loaded and airborne tracks in Jetty and Hapke camera images
+        run: uv run --locked python -m tools.track_demo --native
       - uses: actions/cache@v4
         with:
           path: /tmp/verified-lola
@@ -134,6 +136,8 @@ jobs:
             output/ci/*/rocker.csv
             output/ci/sensors/*_live.png
             output/ci/sensors/*_ogre.png
+            output/ci/tracks/*-before.png
+            output/ci/tracks/*-after.png
             build/Testing/Temporary/LastTest.log
   hardware:
     if: github.event_name == 'workflow_dispatch' && inputs.hardware && github.ref == 'refs/heads/main'

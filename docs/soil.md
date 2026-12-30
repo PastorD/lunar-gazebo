@@ -12,6 +12,54 @@ Choose `rigid` for sensor and navigation work, `bekker-wong` for large slip or s
 
 All three modes use Gazebo contacts for [loose and embedded rocks](terrain.md#rock-contact-and-motion). A displaced stone keeps its changed pose independently of the regolith model.
 
+## Visible tire tracks
+
+Run the rover in reverse so its forward cameras look back along the tracks. After [building the plugins](#using-the-gazebo-systems), use the following command. Leave out `--headless` to see the same surface in the Gazebo viewport.
+
+```bash
+uv run --locked lunar run --site mouton --quality fast --soil scm \
+  --speed -0.85 --pitch 28 --cameras left --headless --record \
+  --until 8 --out output/rover-reverse
+```
+
+The initial head pitch is 28° down. Open `stereo_left_ogre.png` for the native camera and `stereo_left_live.png` for the photometric camera. Their topics are `/rover/stereo_left` and `/lunar/stereo_left/image`. The two cameras run at different rates. Check `run.json` for exposure times and the number of surface updates.
+
+These are the actual left camera frames from an eight-second Jetty drive on the Product 104 Mons Mouton terrain. The rover reversed 6.70 m west. The bridge applied 38 surface updates during the run.
+
+| Native camera at 8.00 s | Hapke camera at 7.25 s |
+|---|---|
+| [![Gazebo rover camera looking along two tracks on Mons Mouton.](images/scm-mouton-ogre.png)](images/scm-mouton-ogre.png) | [![Photometric rover camera looking along two tracks on Mons Mouton.](images/scm-mouton-hapke.png)](images/scm-mouton-hapke.png) |
+
+### When a wheel crosses a crater
+
+The test wheels move from left to right in these overhead views. The upper tire passes over the bowl. Its track stops where the ground falls out of reach, then starts again on the far side. The lower tire stays loaded.
+
+[![Gazebo Sim viewport showing the interrupted upper tire track and continuous lower track.](images/scm-viewport.jpg)](images/scm-viewport.jpg)
+
+| Gazebo Jetty · OGRE 2 camera | Photometric camera · Hapke |
+|---|---|
+| [![Upper track breaks across the crater while the lower track stays continuous in the Gazebo sensor.](images/scm-ogre.png)](images/scm-ogre.png) | [![Matching gap in the upper track and a continuous lower track in the Hapke camera.](images/scm-hapke.png)](images/scm-hapke.png) |
+
+**Controlled axle test.** To isolate wheel unloading, the [C++ test](../soil/track_fixture.cc) holds the two wheel centers at 0.245 m while they cross a 2.4 m wide, 0.30 m deep bowl. The wheels have a 0.26 m radius and a 0.32 m width. The test drives them at 1 m/s on a 2 cm grid. A fixed copy of the rover's left camera looks down from 6.25 m. The [camera test](../tools/track_demo.py) first captures undisturbed ground, applies the solver snapshot to the running world and captures both images again.
+
+| Position | Left support | Left permanent depth | Right support | Right permanent depth |
+|---|---:|---:|---:|---:|
+| 2 m before center | 331.15 N | 11.91 mm | 331.15 N | 11.91 mm |
+| Crater center | 0 N | 0 mm | 331.15 N | 11.91 mm |
+| 2 m after center | 331.15 N | 11.91 mm | 331.15 N | 11.91 mm |
+
+In the central 1.2 m of the left track, both cameras measured zero mean pixel change. In the corresponding right strip the mean absolute change was 15.57 levels for OGRE and 13.99 for Hapke on an 8-bit scale. Camera range, corrected for view angle, measured 11.91 mm of vertical displacement on the right. [View the measurements](results/scm-camera.json) or reproduce them with `uv run --locked python -m tools.track_demo --native`.
+
+**Free six-wheel test.** In a separate [Gazebo drive](../soil/gazebo_rover.py) at a commanded 0.3 m/s, the front-left tire bridged a smaller 40 cm wide, 12 cm deep bowl. The center remained untouched while the tire edges pressed into the rim. At the same distance the right track was 10.18 mm deep. This test includes suspension motion and weight transfer. A wheel can mark a crater floor if it actually reaches it.
+
+### How the surface updates
+
+Only `scm` keeps permanent soil history. The solver checks each contact cell for positive pressure after damping. A wheel in the air, a separating cell with zero support or purely elastic compression leaves no new depression. Existing ruts remain after the wheel unloads.
+
+The live bridge updates the viewport, native sensors and photometric ray tracer from one field of permanent depths. It divides touched inner tiles into 2 m patches, refines triangles near the footprint and lowers the vertices by the interpolated vertical depth. The same geometry affects shadows, camera ranges and lidar intersections. Depth is shown at its physical scale. For contrast, faces with mean sinkage of at least 2 mm use 85% of the original albedo, dropping to 70% at 8 mm. This tint is an illustrative assumption. It has no effect on forces or range.
+
+The soil solver applies its history to the original ground, so the visual mesh never feeds back into wheel sinkage. Loose rocks keep their rigid support surface. The live bridge briefly pauses physics to exchange changed visuals. Rolling the window preserves tracks in world coordinates. Resetting the simulation clears them. Opening an exported SDF alone omits the live bridge. Headless physics-only runs skip visual updates, and offline trajectory playback has no wheel loads.
+
 ## Mons Mouton traverse
 
 The archived drives below predate movable rocks. They used fixed clasts throughout the terrain. A new run can follow a different path after the first wheel–rock contact.
@@ -48,7 +96,7 @@ The deformable models provided nearly the same **mean vertical support** over th
 
 ![Permanent SCM rut depths in millimetres along two wheel paths between 2 and 10 m east. Both bend north, with a gap in the left track near 3.1 m and in the right near 8.6 m.](images/scm-tracks.png)
 
-**Only SCM retains permanent ruts.** The last `tracks.csv` snapshot contains 13,545 depressed cells whose centres lie between 2 m inclusive and 10 m exclusive. Across those 2 cm cells, the median permanent vertical depth was **12.06 mm**, the 95th percentile **18.59 mm**, and the deepest cell **28.53 mm**. Undisturbed ground is excluded. The map shows the contact solver's stored terrain after the rear wheels cleared the strip. Gazebo's visual mesh stays unchanged.
+**Only SCM retains permanent ruts.** The last `tracks.csv` snapshot contains 13,545 depressed cells whose centres lie between 2 m inclusive and 10 m exclusive. Across those 2 cm cells, the median permanent vertical depth was **12.06 mm**, the 95th percentile **18.59 mm**, and the deepest cell **28.53 mm**. Undisturbed ground is excluded. The map shows the contact solver's stored terrain after the rear wheels cleared the strip. This archived run had rendering disabled.
 
 The gaps at 3.00–3.26 m on the left and 8.48–8.74 m on the right also appear in the wheel data. All 20 left and 19 right wheel-centre samples in those ranges recorded zero active soil columns. The soil log alone cannot distinguish a wheel supported by a rock from a wheel in the air.
 
@@ -96,6 +144,7 @@ When adapting another rover, place the soil system inside the model. Include one
   <heightmap>/path/to/soil.bin</heightmap>
   <telemetry>/path/to/forces.csv</telemetry>
   <tracks>/path/to/tracks.csv</tracks>
+  <deformation>/path/to/deformation.bin</deformation>
   <cell>0.02</cell>
   <wheel radius="0.26" width="0.32" axis="0 1 0">front_left_wheel</wheel>
 </plugin>
@@ -117,7 +166,8 @@ Use mask 1 on a custom rover's collision geometry in soft modes. The default unf
 
 - **soil.bin** contains an ASCII header `nx ny x0 y0 spacing` followed by a newline and little-endian float32 world elevations in meters. Samples start at the southwest corner, with x advancing fastest and y increasing between rows. Bilinear interpolation supplies elevation and slope. This raster is undeformed ground. The terrain generator atomically replaces the file when moving the window. The plugin checks its modification time every 0.1 simulated seconds and retains the last valid data after a bad update. Outside the raster there is no support. Keep the terrain updater ahead of the rover.
 - **forces.csv** records each wheel center in meters, force in N, torque in N·m, maximum normal intrusion below the original terrain and active sample count at about 20 Hz. In the arc model the count is the number of quadrature points. In SCM it is the number of compressed columns.
-- **tracks.csv** is an atomic snapshot of `x,y,depth` in meters at roughly 2 Hz. Depth is the **permanent vertical depression** after elastic rebound. The grid remains fixed to world coordinates when the input window moves. A simulator reset clears the map. The model keeps previously contacted cells in memory for the duration of a run. Memory and the cost of writing full snapshots increase with traversed area. Omit the `tracks` tag to disable CSV export. The plugin changes contact forces without remeshing the Gazebo visual surface.
+- **tracks.csv** is an atomic snapshot of `x,y,depth` in meters at roughly 2 Hz. Depth is the **permanent vertical depression** after elastic rebound. The grid remains fixed to world coordinates when the input window moves. A simulator reset clears the map. The model keeps previously contacted cells in memory for the duration of a run. Memory and the cost of writing full snapshots increase with traversed area. Omit the `tracks` tag to disable CSV export.
+- **deformation.bin** carries changed SCM state to the live bridge up to five times per simulated second. The plugin atomically replaces the whole snapshot. The header contains `LSCM0001`, float64 cell pitch in meters and float64 simulation time in seconds. Each little-endian record contains two signed int32 world grid indices and a float32 permanent depth in meters. Cell centers are at `(ix × pitch, iy × pitch)`. An empty field clears the geometry. The live launcher configures the `deformation` tag independently of CSV output.
 - **rocker.csv** records the left and right rocker angles, their sum in radians and the commanded torque on each joint at about 20 Hz. All telemetry paths are optional. Start with a clean output directory when changing modes.
 
 ### Rover mass and geometry
@@ -196,13 +246,13 @@ p  = min(E max(z − zp, 0), p_yield)
 zp = max(zp, z − p / E)
 ```
 
-The plugin stores the permanent depth in vertical coordinates. A following wheel reloads the same compacted column. Tangential displacement integrates the negative contact velocity, including wheel spin, until separation or a wheel change. It is limited to five shear lengths to bound reversal transients. The local area is `cell² / normal.z`. Contact forces and their moments are summed about the wheel center.
+The plugin commits permanent depth in vertical coordinates only when the total pressure including damping is positive. A following wheel reloads the same compacted column. Tangential displacement integrates the negative contact velocity, including wheel spin, until separation or a wheel change. It is limited to five shear lengths to bound reversal transients. The local area is `cell² / normal.z`. Contact forces and their moments are summed about the wheel center.
 
 This is a reduced implementation of the [SCM family described by Project Chrono](https://api.projectchrono.org/vehicle_terrain.html). It uses the wheel width as Bekker's characteristic dimension throughout. It omits patch-perimeter width estimation, bulldozing, lateral soil flow and mass-conserving berm formation. Ground normals come from the undeformed raster. Each model instance has its own track state. For these reasons a smaller cell size improves spatial sampling but cannot establish absolute physical accuracy.
 
 ## Tests and measured cost
 
-The Jetty build enables all three CTest cases by default. Configure through uv to bind CTest to the Python interpreter with the project's NumPy and SciPy dependencies. Use `-DLUNAR_BUILD_GZ=OFF` for the standalone C++ tests on machines without Jetty.
+The Jetty build enables all four CTest cases by default. Configure through uv to bind CTest to the Python interpreter with the project's NumPy and SciPy dependencies. Use `-DLUNAR_BUILD_GZ=OFF` for the standalone C++ tests on machines without Jetty.
 
 ```bash
 uv sync --locked

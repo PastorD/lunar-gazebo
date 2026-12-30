@@ -2,11 +2,23 @@
 
 import csv
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
+
+
+def check_deformation(work: Path) -> dict[tuple[int, int], float]:
+    data = (work / "deformation.bin").read_bytes()
+    magic, pitch, timestamp = struct.unpack_from("<8sdd", data)
+    if magic != b"LSCM0001" or pitch != 0.02 or timestamp <= 0:
+        raise RuntimeError("invalid SCM render snapshot")
+    cells = {(x, y): depth for x, y, depth in struct.iter_unpack("<iif", data[24:])}
+    if max(cells.values(), default=0) <= 0.001:
+        raise RuntimeError("no residual SCM footprint in render snapshot")
+    return cells
 
 
 def run_gazebo(plugin: Path, world: Path, iterations: int) -> None:
@@ -44,6 +56,7 @@ def test_drop(plugin: Path, work: Path) -> None:
             <heightmap>{escape(str(raster))}</heightmap><mode>{mode}</mode>
             <telemetry>{escape(str(work))}/{mode}.csv</telemetry>
             <tracks>{escape(str(work))}/tracks.csv</tracks>
+            <deformation>{escape(str(work))}/deformation.bin</deformation>
             <wheel axis="0 1 0" radius="0.26" width="0.34">wheel</wheel>
           </plugin>
         </model>"""
@@ -89,6 +102,7 @@ def test_drop(plugin: Path, work: Path) -> None:
     with (work / "tracks.csv").open() as f:
         if not any(float(r["depth"]) > 0.001 for r in csv.DictReader(f)):
             raise RuntimeError("no residual SCM footprint")
+    check_deformation(work)
 
 
 if __name__ == "__main__":

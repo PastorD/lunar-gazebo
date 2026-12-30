@@ -24,6 +24,8 @@ def compare(out):
         raise ValueError(
             "DEM sources differ from the recording. Capture a new scan before comparing."
         )
+    if "deformation" in record and record["deformation"].size:
+        scene.enable_tracks(record["deformation"].tobytes())
     head = record["world_from_head"]
     base = record.get("world_from_base", head)
     scene.update(*base[:2, 3], export=False)

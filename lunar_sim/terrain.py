@@ -313,6 +313,7 @@ class Mesh:
     uv: np.ndarray
     edge_normals: tuple | None = None
     normal_groups: np.ndarray | None = None
+    albedo_scale: float = 1.0
 
     @cached_property
     def normals(self):

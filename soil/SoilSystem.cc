@@ -40,11 +40,20 @@ class SoilSystem final : public sim::System, public sim::ISystemConfigure,
   Contact contact;
   std::vector<Tire> tires;
   fs::file_time_type stamp;
-  std::string file, tracks;
+  std::string file, tracks, deformation;
   std::ofstream telemetry;
-  double nextLoad{}, nextTelemetry{}, nextTracks{};
+  double nextLoad{}, nextTelemetry{}, nextTracks{}, nextDeformation{};
   std::uint64_t tick{};
   bool offGrid{};
+
+  void publishDeformation(double t)
+  {
+    try { contact.writeDeformation(deformation, t); }
+    catch (const std::exception &e)
+    {
+      gzwarn << "LunarSoil deformation write: " << e.what() << '\n';
+    }
+  }
 
 public:
   void Configure(const sim::Entity &entity, const std::shared_ptr<const sdf::Element> &sdf,
@@ -92,7 +101,12 @@ public:
       tires.push_back({link, wheel, vector3(localAxis), r, b});
     }
     if (tires.empty()) throw std::invalid_argument("LunarSoil requires wheel link names");
-    if (mode == Mode::SCM) tracks = sdf->Get<std::string>("tracks", "").first;
+    if (mode == Mode::SCM)
+    {
+      tracks = sdf->Get<std::string>("tracks", "").first;
+      deformation = sdf->Get<std::string>("deformation", "").first;
+      if (!deformation.empty()) publishDeformation(0);
+    }
     const auto path = sdf->Get<std::string>("telemetry", "").first;
     if (!path.empty())
     {
@@ -107,8 +121,9 @@ public:
   void Reset(const sim::UpdateInfo &, sim::EntityComponentManager &) override
   {
     tick = 0;
-    nextLoad = nextTelemetry = nextTracks = 0;
+    nextLoad = nextTelemetry = nextTracks = nextDeformation = 0;
     contact.reset();
+    if (!deformation.empty()) publishDeformation(0);
   }
 
   void PreUpdate(const sim::UpdateInfo &info, sim::EntityComponentManager &ecm) override
@@ -167,6 +182,11 @@ public:
       try { contact.writeTracks(tracks); }
       catch (const std::exception &e) { gzwarn << "LunarSoil track write: " << e.what() << '\n'; }
       nextTracks = t + .5;
+    }
+    if (!deformation.empty() && t >= nextDeformation)
+    {
+      publishDeformation(t);
+      nextDeformation = t + .2;
     }
   }
 };

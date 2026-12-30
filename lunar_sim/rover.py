@@ -286,7 +286,7 @@ class Rover:
         pose = np.fromstring(self.sensors[name].findtext("pose"), sep=" ")
         return transform(pose[:3], pose[3:])
 
-    def write(self, out, soil, speed, cameras, width, sensors=True):
+    def write(self, out, soil, speed, cameras, width, sensors=True, pitch=0.0):
         """Write a standalone URDF and attach Gazebo sensors to the moving mast."""
         root = deepcopy(self.description)
         if sensors:
@@ -325,6 +325,8 @@ class Rover:
                 "cell": 0.02,
             }.items():
                 ET.SubElement(sys, key).text = str(value)
+            if soil == "scm":
+                ET.SubElement(sys, "deformation").text = str(out / "deformation.bin")
             for name, cylinder in self.wheels.items():
                 ET.SubElement(
                     sys, "wheel", radius=cylinder["radius"], width=cylinder["length"]
@@ -353,6 +355,8 @@ class Rover:
                 ET.SubElement(sys, "topic").text = "/rover/wheel_speed"
             else:
                 ET.SubElement(sys, "use_velocity_commands").text = "true"
+                if link == "head_pitch_link" and pitch:
+                    ET.SubElement(sys, "initial_position").text = str(radians(pitch))
                 ET.SubElement(sys, "topic").text = "/rover/" + name + "/position"
         path = out / "rover.urdf"
         ET.indent(root)

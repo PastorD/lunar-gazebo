@@ -76,8 +76,11 @@ public:
   // among wheels to preserve tracks across successive passes.
   Reaction step(Mode mode, const Raster &terrain, const Wheel &wheel,
                 std::uint64_t id, std::uint64_t tick, double dt);
-  void reset() { cells.clear(); }
+  void reset() { cells.clear(); dirty = true; }
   void writeTracks(const std::string &path) const;
+  // Atomically publish permanent vertical depths, including an empty field
+  // after reset. Return false when the last published field is still current.
+  bool writeDeformation(const std::string &path, double simTime);
   double depth(int ix, int iy) const;
 
 private:
@@ -91,6 +94,7 @@ private:
   Soil soil;
   double tanPhi;
   std::unordered_map<std::uint64_t, Cell> cells;
+  bool dirty{true};
   Vec shear(Vec displacement, double pressure) const;
   Reaction bekkerWong(const Ground &ground, const Wheel &wheel) const;
   Reaction scm(const Raster &, const Wheel &, std::uint64_t id,

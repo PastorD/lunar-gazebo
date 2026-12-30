@@ -1,6 +1,7 @@
 #include "Soil.hh"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -14,6 +15,15 @@ namespace lunar
 namespace
 {
 constexpr double radians = 0.017453292519943295;
+void requireBinaryLayout()
+{
+  static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+  static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
+  const std::uint16_t one = 1;
+  if (*reinterpret_cast<const unsigned char *>(&one) != 1)
+    throw std::runtime_error("soil files require a little-endian host");
+}
+
 bool finite(Vec v)
 {
   return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -65,10 +75,7 @@ Vec Vec::unit() const
 
 Raster Raster::load(const std::string &filename)
 {
-  static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
-  const std::uint16_t one = 1;
-  if (*reinterpret_cast<const unsigned char *>(&one) != 1)
-    throw std::runtime_error("soil raster requires little-endian host");
+  requireBinaryLayout();
   std::ifstream f(filename, std::ios::binary);
   Raster grid{};
   if (!(f >> grid.nx >> grid.ny >> grid.x0 >> grid.y0 >> grid.spacing)
@@ -227,10 +234,19 @@ Reaction Contact::scm(const Raster &grid, const Wheel &w, std::uint64_t id,
       const double old = c.plastic*n.z;
       if (depth <= old) continue;
       // Elastic unloading / reloading line limited by the Bekker envelope.
-      const double p = std::min(soil.elastic*(depth-old), k*std::pow(depth, soil.n));
-      c.plastic = std::max(c.plastic, (depth-p/soil.elastic)/n.z);
+      const double trial = soil.elastic*(depth-old);
+      const double p = std::min(trial, k*std::pow(depth, soil.n));
       const double rate = -(w.velocity + tilt.cross(arm)).dot(n);
-      const double pressure = std::max(0., p + soil.damping*rate);
+      const double pressure = p + soil.damping*rate;
+      // The cylinder can still intersect a column during rapid unloading
+      // even though the unilateral reaction has fallen to zero.
+      if (pressure <= 0) continue;
+      if (p < trial)
+      {
+        const double plastic = (depth-p/soil.elastic)/n.z;
+        if (float(plastic) > float(c.plastic)) dirty = true;
+        c.plastic = std::max(c.plastic, plastic);
+      }
       out.sinkage = std::max(out.sinkage, depth);
 
       if (c.tick+1 != tick || c.wheel != id) c.displacement = {};
@@ -250,6 +266,41 @@ double Contact::depth(int ix, int iy) const
 {
   const auto it = cells.find(key(ix, iy));
   return it == cells.end() ? 0 : it->second.plastic;
+}
+
+bool Contact::writeDeformation(const std::string &path, double simTime)
+{
+  if (!dirty) return false;
+  requireBinaryLayout();
+  // LSCM0001: float64 pitch and time, then packed (ix, iy, depth) rows.
+  // The world indices remain fixed across rolling contact raster updates.
+  struct Sample { std::int32_t ix, iy; float depth; };
+  static_assert(sizeof(Sample) == 12);
+  const auto temp = path + ".tmp";
+  std::ofstream out;
+  out.exceptions(std::ios::failbit | std::ios::badbit);
+  out.open(temp, std::ios::binary);
+  out.write("LSCM0001", 8);
+  out.write(reinterpret_cast<const char *>(&soil.cell), sizeof(double));
+  out.write(reinterpret_cast<const char *>(&simTime), sizeof(double));
+  std::array<Sample, 1024> buffer;
+  std::size_t count = 0;
+  for (const auto &entry : cells)
+  {
+    const auto &c = entry.second;
+    if (c.plastic <= 0) continue;
+    buffer[count++] = {c.ix, c.iy, float(c.plastic)};
+    if (count == buffer.size())
+    {
+      out.write(reinterpret_cast<const char *>(buffer.data()), count*sizeof(Sample));
+      count = 0;
+    }
+  }
+  out.write(reinterpret_cast<const char *>(buffer.data()), count*sizeof(Sample));
+  out.close();
+  std::filesystem::rename(temp, path);
+  dirty = false;
+  return true;
 }
 
 void Contact::writeTracks(const std::string &path) const

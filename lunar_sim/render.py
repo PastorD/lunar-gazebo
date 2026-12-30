@@ -99,8 +99,10 @@ class RaySensors:
         self.geometry = []
         self.sun = scene.sun.direction
         self.default_base = transform([0, 0, scene.spawn_z], [0, 0, np.radians(scene.cfg.yaw)])
+        tracks = getattr(scene, "tracks", None)
         for tile in scene.window.tiles.values():
-            self.add("regolith", tile.mesh())
+            for ground in tracks.meshes(tile) if tracks else (tile.mesh(),):
+                self.add("regolith", ground)
             self.add("rock", tile.fixed_mesh if hasattr(scene, "loose_rocks") else tile.rock_mesh())
         for _, _, mesh in getattr(scene, "parked", {}).values():
             self.add("rock", mesh)
@@ -221,7 +223,7 @@ class RaySensors:
             uv = np.einsum("ij,ijk->ik", weights, m.uv[tri])
             footprint = distance[good][use] * 1.4 / width
             maps = _texture(self.scene.cfg.seed, kind, uv, footprint)
-            albedo[use] = maps[:, 0]
+            albedo[use] = maps[:, 0] * m.albedo_scale
             if kind == "regolith":
                 tangent = np.broadcast_to([1.0, 0.0, 0.0], n.shape)
                 sign = 1.0

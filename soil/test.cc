@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 
 using namespace lunar;
@@ -12,6 +13,67 @@ namespace fs = std::filesystem;
 void check(bool valid, const char *test)
 {
   if (!valid) throw std::runtime_error(test);
+}
+
+void testDeformation(const Raster &flat)
+{
+  const std::string file = "soil_deformation_test.bin";
+  Contact model;
+  check(model.writeDeformation(file, 0) && fs::file_size(file) == 24,
+        "empty snapshot on configure");
+  Wheel wheel;
+  wheel.center.z = wheel.radius - .01;
+  wheel.velocity.z = 2;
+  const auto unloaded = model.step(Mode::SCM, flat, wheel, 1, 1, .01);
+  check(unloaded.force.z == 0 && unloaded.samples == 0 && model.depth(0, 0) == 0
+        && !model.writeDeformation(file, .01), "no mark under separating wheel");
+
+  wheel.velocity.z = 0;
+  Soil soft;
+  soft.elastic = 2e5;
+  Contact elastic(soft);
+  elastic.writeDeformation(file, 0);
+  check(elastic.step(Mode::SCM, flat, wheel, 1, 1, .01).force.z > 0
+        && !elastic.writeDeformation(file, .01), "no mark under purely elastic load");
+
+  wheel.center = {-.5, 0, wheel.radius - .005};
+  const auto light = model.step(Mode::SCM, flat, wheel, 1, 2, .01);
+  wheel.center = {.5, 0, wheel.radius - .020};
+  const auto heavy = model.step(Mode::SCM, flat, wheel, 2, 2, .01);
+  check(light.force.z > 0 && heavy.force.z > light.force.z &&
+        model.depth(-25, 0) > 0 && model.depth(25, 0) > model.depth(-25, 0),
+        "more load leaves deeper rut");
+  check(model.writeDeformation(file, 1.25) && !fs::exists(file + ".tmp"),
+        "atomic deformation snapshot");
+  model.step(Mode::SCM, flat, wheel, 2, 3, .01);
+  check(!model.writeDeformation(file, 2), "do not republish unchanged ruts");
+
+  std::ifstream in(file, std::ios::binary);
+  char magic[8];
+  double pitch, time;
+  in.read(magic, 8);
+  in.read(reinterpret_cast<char *>(&pitch), 8);
+  in.read(reinterpret_cast<char *>(&time), 8);
+  check(in && std::string(magic, 8) == "LSCM0001" && pitch == .02 && time == 1.25,
+        "snapshot header");
+  std::set<std::pair<int, int>> seen;
+  while (in.peek() != EOF)
+  {
+    std::int32_t ix, iy;
+    float depth;
+    in.read(reinterpret_cast<char *>(&ix), 4);
+    in.read(reinterpret_cast<char *>(&iy), 4);
+    in.read(reinterpret_cast<char *>(&depth), 4);
+    check(in && seen.emplace(ix, iy).second && depth > 0 &&
+          depth == float(model.depth(ix, iy)), "packed cell snapshot");
+  }
+  check(seen.size() == std::size_t(light.samples + heavy.samples) &&
+        seen.count({-25, -1}) && seen.count({25, 1}), "signed coordinates and all loaded cells");
+  in.close();
+  model.reset();
+  check(model.writeDeformation(file, 0) && fs::file_size(file) == 24 &&
+        !model.writeDeformation(file, .01), "reset clears old rendering");
+  fs::remove(file);
 }
 
 int main()
@@ -35,6 +97,7 @@ int main()
   check(rejected, "truncated DEM");
 
   const Raster flat{2, 2, -2, -2, 4, {0, 0, 0, 0}};
+  testDeformation(flat);
   const Raster ramp{2, 2, -2, -2, 4, {-0.2, 0.2, -0.2, 0.2}};
   Wheel wheel{};
   // Use 17 complete SCM columns centered on y = 0 for the analytic check.
