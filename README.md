@@ -8,6 +8,12 @@ Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocke
 
 [Live gallery and field guide](https://pastord.github.io/lunar-gazebo/) · [Interactive craters and rocks](https://pastord.github.io/lunar-gazebo/lab.html) · [ROS 2 commands](docs/ros2.md) · [Model benchmarks](docs/photometry.md#measured-shading-cost) · [Simulator comparison](docs/comparison.md) · [Terrain and DEMs](docs/terrain.md) · [Wheel–soil methods](docs/soil.md) · [Validation](docs/validation.md)
 
+## Simulator overview
+
+[![Lunar Gazebo architecture. Elevation grids feed the moving terrain mesh. Gazebo runs the rover, supplies the scene to the lunar camera and exchanges wheel motion and contact forces with the soil model.](docs/images/lunar-gazebo.svg)](docs/images/lunar-gazebo.svg)
+
+Gold dots mark the defaults for `lunar run`. Select the diagram to see it at full size. The [trajectory collector](#collect-random-trajectories-and-ros-2-bags) has its own settings.
+
 ## Choose a starting point
 
 | Goal | Terrain and contact | Imaging |

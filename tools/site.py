@@ -15,6 +15,7 @@ from tools.feature import CASES
 from tools.geometry_inputs import crater_lifetimes, rock_pack
 
 ROOT = Path(__file__).resolve().parents[1]
+IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml"}
 GUIDES = {
     "start": ("Getting started", "Build Jetty plugins, select a site and run a simulation."),
     "photometry": ("Photometry", "Compare reflectance laws, Sun angles and compute costs."),
@@ -75,7 +76,7 @@ def gallery(records):
         for key, (name, desc) in GUIDES.items()
     )
     return f"""<div class="intro"><p class="eyebrow">01 &nbsp; / &nbsp; SITE GALLERY</p><h1>At the lunar south pole</h1>
-<p>Explore eight simulated left-camera views at the same Hapke exposure. Five sites use <a href="terrain.html#site-selection-and-measured-elevation">PGDA Product 104</a> for local relief. The others use the regional LOLA grid.</p></div>
+<p>Explore eight simulated left-camera views at the same Hapke exposure. Five sites use <a href="terrain.html#site-selection-and-measured-elevation">PGDA Product 104</a> for local relief. The others use the regional LOLA grid. <a href="start.html#simulator-overview">View the simulator diagram →</a></p></div>
 <div class="gallery"><div class="view">
 <figure><a id="open" href="images/mouton-hapke.png" title="Open full image"><img id="frame" width="896" height="504" src="images/mouton-hapke.png" alt="Simulated view of Mons Mouton"></a>
 <figcaption><small id="counter">01 / 08</small><h2 id="name" aria-live="polite">Mons Mouton</h2></figcaption></figure>
@@ -119,7 +120,7 @@ def guide(key):
         text = (
             "# Getting started\n\n"
             + text[
-                text.index("## Choose a starting point") : text.index("## Gallery and field guide")
+                text.index("## Simulator overview") : text.index("## Gallery and field guide")
             ]
         )
     text = text.replace("](../README.md)", "](start.html)").replace("](docs/", "](")
@@ -199,7 +200,7 @@ def build(out):
     for name in ("images", "results"):
         (out / name).mkdir(exist_ok=True)
         for src in (ROOT / "docs" / name).iterdir():
-            if src.suffix in (".png", ".jpg", ".json", ".zip"):
+            if src.suffix in IMAGE_MIME or src.suffix in (".json", ".zip"):
                 shutil.copyfile(src, out / name / src.name)
     records = json.loads((out / "images" / "gallery.json").read_text())
     write_page("index.html", page("South pole gallery", gallery(records), "gallery"))
@@ -215,9 +216,9 @@ def portable(out, dest):
         return "data:" + mime + ";base64," + base64.b64encode(file.read_bytes()).decode()
 
     images = {
-        f"images/{p.name}": uri(p, "image/png" if p.suffix == ".png" else "image/jpeg")
+        f"images/{p.name}": uri(p, IMAGE_MIME[p.suffix])
         for p in (out / "images").iterdir()
-        if p.suffix in (".png", ".jpg")
+        if p.suffix in IMAGE_MIME
     }
     parts = []
     for key in ["index", *GUIDES]:

@@ -2,11 +2,14 @@
 
 import hashlib
 import json
+import re
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageStat
 
+from lunar_sim.cli import parser
 from lunar_sim.dem import SITES, fine_site, project
 from lunar_sim.photometry import MODELS
 from tools.feature import CASES
@@ -47,6 +50,10 @@ def test_field_guide(tmp_path):
             assert dst.resolve().is_relative_to(tmp_path) and dst.is_file(), (path, ref)
             if u.fragment and u.fragment != "top":
                 assert u.fragment in pages[dst.name].ids, (path, ref)
+    diagram = "images/lunar-gazebo.svg"
+    assert diagram in pages["start.html"].refs
+    assert "start.html#simulator-overview" in pages["index.html"].refs
+    check_diagram(tmp_path / diagram)
     records = json.loads((tmp_path / "images/gallery.json").read_text())
     assert {r["site"] for r in records} == set(SITES)
     assert set(records[0]["models"]) == set(MODELS)
@@ -64,6 +71,35 @@ def test_field_guide(tmp_path):
         assert m["max_abs_if"] < 0.00002
 
 
+def check_diagram(path):
+    """Keep the visible options and gold defaults aligned with the live CLI."""
+    svg = ET.parse(path).getroot()
+    assert svg.findtext("{*}title") and svg.findtext("{*}desc")
+    cli = parser()
+    defaults = cli.parse_args(["run"])
+    blocks = {
+        "site": "dem", "quality": "terrain", "cameras": "core",
+        "model": "photometry", "backend": "photometry", "soil": "soil",
+    }
+
+    def normalize(value):
+        # Human-readable labels include LROC 4 and Lommel–Seeliger.
+        return re.sub(r"[^a-z0-9]", "", value.lower())
+
+    choices = {arg.dest: arg.choices for arg in cli._actions if arg.choices}
+    for option, name in blocks.items():
+        block = svg.find(f"./{{*}}g[@id='{name}']")
+        assert block is not None
+        visible = normalize(" ".join(block.itertext()))
+        gold = normalize(" ".join(
+            node.text or "" for node in block.iter()
+            if "default" in node.get("class", "").split()
+        ))
+        for choice in choices[option]:
+            assert normalize(choice) in visible, (name, choice)
+        assert normalize(getattr(defaults, option)) in gold, option
+
+
 def test_offline_export(tmp_path):
     from tools.site import portable
 
@@ -72,9 +108,11 @@ def test_offline_export(tmp_path):
     dest = tmp_path / "guide.html"
     portable(site, dest)
     doc = dest.read_text()
-    for suffix, mime in (("png", "png"), ("jpg", "jpeg")):
+    for suffix, mime in (("png", "png"), ("jpg", "jpeg"), ("svg", "svg+xml")):
         files = list((site / "images").glob("*." + suffix))
         assert files and doc.count("data:image/" + mime + ";base64,") == len(files)
+    assert 'data-asset="images/lunar-gazebo.svg"' in doc
+    assert 'data-file="images/lunar-gazebo.svg"' in doc
     assert "data:text/plain;base64," in doc
     assert 'data-feature="rock"' in doc and 'data-feature="crater"' in doc
     assert 'data-asset="images/block-ogre.png"' in doc
