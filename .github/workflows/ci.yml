@@ -26,13 +26,51 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri libegl-mesa0
       - run: uv sync --locked
       - name: Photometry, compute shaders, Sun, terrain, materials, rover and ROS topics
-        run: uv run --locked python -m pytest -v
+        run: uv run --locked coverage run --source=lunar_sim -m pytest -v
+      - name: Report Python line coverage
+        run: |
+          mkdir -p output
+          uv run --locked coverage report --format=markdown --precision=2 > output/coverage.md
+          cat output/coverage.md >> "$GITHUB_STEP_SUMMARY"
+          uv run --locked coverage xml -o output/coverage.xml
+          uvx --from 'genbadge[coverage]==1.1.3' genbadge coverage --local --name 'Python coverage' -i output/coverage.xml -o output/coverage.svg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-coverage
+          path: output/coverage.*
       - name: Time all six models and check numerical agreement on EGL
         run: uv run --locked python -m tools.benchmark_photo --allow-software --samples 65536 --repeat 5 --output output/benchmark.json
       - uses: actions/upload-artifact@v4
         with:
           name: software-photometry
           path: output/benchmark.json
+  coverage-badge:
+    needs: models
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: python-coverage
+          path: ${{ runner.temp }}/coverage
+      - name: Update the badge and per-module report on the badges branch
+        run: |
+          if git ls-remote --exit-code origin refs/heads/badges; then
+            git fetch --depth=1 origin refs/heads/badges
+            git switch -c badges FETCH_HEAD
+          else
+            git switch --orphan badges
+          fi
+          cp "$RUNNER_TEMP"/coverage/coverage.{svg,md} .
+          git add coverage.svg coverage.md
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update Python coverage for $GITHUB_SHA"
+          git push origin HEAD:refs/heads/badges
   integration:
     runs-on: ubuntu-24.04
     container: ros:jazzy-ros-base

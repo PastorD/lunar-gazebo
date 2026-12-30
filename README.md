@@ -1,5 +1,12 @@
 # Lunar Gazebo
 
+[![Lunar simulator CI](https://github.com/PastorD/lunar-gazebo/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/PastorD/lunar-gazebo/actions/workflows/ci.yml)
+[![Field guide and Pages](https://github.com/PastorD/lunar-gazebo/actions/workflows/pages.yml/badge.svg?branch=main&event=push)](https://github.com/PastorD/lunar-gazebo/actions/workflows/pages.yml)
+[![Python line coverage](https://raw.githubusercontent.com/PastorD/lunar-gazebo/badges/coverage.svg)](https://github.com/PastorD/lunar-gazebo/blob/badges/coverage.md)
+[![Apache License 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+[![Gazebo Jetty](https://img.shields.io/badge/Gazebo-Jetty-f58113)](https://gazebosim.org/docs/jetty/)
+[![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-22314e)](docs/ros2.md)
+
 Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocker–bogie rover, four cameras and an OS1 lidar. Set the site, season and local hour. The simulator uses [NASA PGDA Product 104](https://pgda.gsfc.nasa.gov/products/104) for local relief where available and the 80 m LOLA grid for regional ridges. It streams finer terrain as the rover moves and generates its rover, sensor mounts, rock meshes and PBR materials locally.
 
 ![Simulated left camera at Mons Mouton](docs/images/mouton-hapke.png)
@@ -174,6 +181,12 @@ uv run --locked python -m tools.gallery
 
 Open [the local gallery](http://127.0.0.1:8000/) or open `build/site/index.html` offline. CI checks the gallery images, links and numerical results. The [simulator workflow](.github/workflows/ci.yml) runs CPU and shader tests, downloads verified DEMs and exercises Jetty through ROS 2. Its optional hardware benchmark targets a registered Linux runner labeled `gpu` on a manual main-branch run.
 
+The [coverage report](https://github.com/PastorD/lunar-gazebo/blob/badges/coverage.md) measures Python lines in `lunar_sim` exercised by the `models` job. Gazebo integration tests, C++ plugins and browser code are outside this percentage. To reproduce it locally, run `uv run --locked coverage run --source=lunar_sim -m pytest` followed by `uv run --locked coverage report --precision=2` with `LUNAR_DEM_CACHE` unset.
+
 ## Scope
 
 This is a research simulator. Measured relief underlies synthetic hazards. The soil coefficients and optical presets are starting estimates. SCM leaves persistent depressions in the contact model and CSV output. The visual mesh stays undeformed. The optional ray tracer sees terrain, fixed boulders and moving rocks. It excludes the rover and unrelated moving objects. The OS1 profile models geometric returns and a mast aperture. It omits device-specific beam calibration and packet timing. See [data and attribution](NOTICE.md).
+
+## License
+
+Lunar Gazebo software is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE.md](NOTICE.md) for third-party software, lunar elevation data and reference image credits.
