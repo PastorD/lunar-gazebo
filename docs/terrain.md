@@ -6,6 +6,8 @@ Start with a local east–north–up height function from the lunar elevation gr
 
 ## Site selection and measured elevation
 
+[![Thirteen PGDA 104 footprints around the south pole, the 500 m transition to regional LOLA and the steps from cubic sampling to the horizon scan.](images/module-dem.svg)](images/module-dem.svg)
+
 [NASA Goddard PGDA Product 104](https://pgda.gsfc.nasa.gov/products/104) supplies the **5 m local elevation grid** for 13 south-polar regions. [Bertone et al. (2026)](https://doi.org/10.3847/PSJ/ae5b70) used brightness variations in LROC Narrow Angle Camera images taken under different lighting to refine the LOLA laser altimetry. This method, called shape-from-shading, can recover small craters and reduce visible track patterns where LOLA measurements are sparse. Permanently shadowed terrain lacks the direct illumination needed for this refinement. The 5 m pixel spacing alone does not establish accuracy.
 
 The [80 m LOLA regional grid](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) supplies distant ridges and areas outside Product 104. Use `--regional-only` to skip local grids. For presets and custom `--location LAT LON` coordinates, the loader projects the origin into each [regional footprint](../lunar_sim/sdem.py) and selects the one with the largest interior margin, provided it exceeds 5 m. The outer 500 m of that grid blend smoothly into regional relief. The selection stays fixed for the drive, so start a new run at a different origin to load another region.
@@ -85,6 +87,8 @@ PY
 ```
 
 ## Terrain generation and streaming
+
+[![A 9 m eastward move replaces 18 of 40 tiles. The diagram compares mesh spacing, a fresh and eroded crater profile, and movable and embedded rocks.](images/module-terrain.svg)](images/module-terrain.svg)
 
 During `lunar run`, the simulator pauses at a window transition, adds terrain tiles and individual rocks, removes superseded models, refreshes the contact raster where used and resumes. The ray tracer rebuilds the terrain on the next exposure and updates moving rock meshes separately. Active tiles stay bounded. Generated mesh files remain in the output directory so backtracking and inspection are possible. Regenerate in a fresh directory when changing the site or seed.
 

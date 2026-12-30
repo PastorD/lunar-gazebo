@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="848" viewBox="0 0 1200 848" role="img" aria-labelledby="title description">
+  <title id="title">Lunar Gazebo · Offline trajectory collection</title>
+  <desc id="description">A level test field with two fixed waypoints demonstrates rock and crater avoidance. The straight chord crosses five exclusion zones. The actual planned path clears them and is longer than the 100 m chord. A separate offline worker fits the rover to the terrain, replays sensors and records ROS 2 bags.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, "Liberation Sans", sans-serif; font-size: 24px; fill: #eaf0f3 }
+      .title { font-size: 45px; font-weight: bold; letter-spacing: -1.2px }
+      .head { font-size: 29px; font-weight: bold; letter-spacing: -.5px }
+      .tag { font-size: 20px; font-weight: bold; letter-spacing: 1.8px; fill: #92dfd5 }
+      .flag, .code { font-family: "Liberation Mono", Consolas, monospace; font-size: 21px; fill: #92dfd5 }
+      .hint { font-size: 22px; fill: #bdcbd5 }
+      .small { font-size: 20px; fill: #bdcbd5 }
+      .strong { font-weight: bold }
+      .value { font-size: 32px; font-weight: bold }
+      .teal { fill: #92dfd5 }
+      .blue { fill: #96beed }
+      .coral { fill: #eba48f }
+      .default { font-weight: bold; fill: #ffca80 }
+    </style>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#6995b2" stroke-opacity=".14"/>
+    </pattern>
+    <marker id="arrow92dfd5" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#92dfd5"/>
+    </marker>
+    <marker id="arroweaf0f3" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#eaf0f3"/>
+    </marker>
+    <marker id="arrow96beed" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#96beed"/>
+    </marker>
+    <marker id="arroweba48f" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#eba48f"/>
+    </marker>
+    <g id="boulder">
+      <path fill="#43505d" d="M-9 3 2 7 28 9 10 2Z"/>
+      <path fill="#687689" d="M-10 3-9-5-3-10 6-9 11-2 8 4 0 6Z"/>
+      <path fill="#eff0e9" d="M-10 3-9-5-3-10 6-9 1-3Z"/>
+      <path fill="#adb9c4" d="M-10 3 1-3 0 6Z"/>
+    </g>
+
+    <radialGradient id="bowl" cx=".35" cy=".35" r=".72">
+      <stop stop-color="#0b121b"/><stop offset=".62" stop-color="#2c3c4d"/>
+      <stop offset=".94" stop-color="#8ca1ab"/><stop offset="1" stop-color="#4f6474"/>
+    </radialGradient>
+    </defs>
+  <rect x="0" y="0" width="1200" height="848" rx="22" fill="#0d151e" stroke="none"/>
+  <text x="32" y="40" class="tag" text-anchor="start">LUNAR GAZEBO    /    06</text>
+  <text x="30" y="94" class="title" text-anchor="start">Offline trajectory collection</text>
+  <circle cx="810" cy="77" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="827" y="84" class="hint" text-anchor="start">Defaults for</text>
+  <text x="953" y="84" class="code default" text-anchor="start">lunar-collect</text>
+  <rect x="32" y="123" width="1136" height="400" rx="14" fill="#131f2a" stroke="#3b5062"/>
+  <text x="57" y="165" class="head" text-anchor="start">From waypoint to waypoint</text>
+  <text x="1143" y="162" class="hint" text-anchor="end">Planner example  ·  level test field</text>
+  <rect x="56" y="183" width="1088" height="251" rx="7" fill="url(#grid)" stroke="#3b5062"/>
+  <!-- Planner._plan on level ground with test obstacles. 9.6 SVG units per metre. The dashed circles show hazard radius + 1.94 m rover + 0.15 m clearance. -->
+  <circle cx="206.4" cy="385.8" r="38.3" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <circle cx="206.4" cy="385.8" r="18.24" fill="url(#bowl)" stroke="#bdcbd5" stroke-width="1.6"/>
+  <circle cx="331.2" cy="299.4" r="64.7" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <circle cx="331.2" cy="299.4" r="44.64" fill="url(#bowl)" stroke="#bdcbd5" stroke-width="1.6"/>
+  <circle cx="504" cy="222.6" r="40.22" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <circle cx="504" cy="222.6" r="20.16" fill="url(#bowl)" stroke="#bdcbd5" stroke-width="1.6"/>
+  <circle cx="696" cy="378.12" r="44.06" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <circle cx="696" cy="378.12" r="24" fill="url(#bowl)" stroke="#bdcbd5" stroke-width="1.6"/>
+  <circle cx="801.6" cy="304.2" r="59.42" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <circle cx="801.6" cy="304.2" r="39.36" fill="url(#bowl)" stroke="#bdcbd5" stroke-width="1.6"/>
+  <circle cx="964.8" cy="232.2" r="36.38" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <circle cx="964.8" cy="232.2" r="16.32" fill="url(#bowl)" stroke="#bdcbd5" stroke-width="1.6"/>
+  <circle cx="1032" cy="366.6" r="40.22" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <circle cx="1032" cy="366.6" r="20.16" fill="url(#bowl)" stroke="#bdcbd5" stroke-width="1.6"/>
+  <circle cx="177.6" cy="241.8" r="22.94" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(177.6 241.8) rotate(0) scale(0.35)"/>
+  <circle cx="254.4" cy="366.6" r="26.3" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(254.4 366.6) rotate(0) scale(0.61)"/>
+  <circle cx="408" cy="241.8" r="25.82" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(408 241.8) rotate(0) scale(0.56)"/>
+  <circle cx="427.2" cy="261" r="23.18" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(427.2 261) rotate(0) scale(0.35)"/>
+  <circle cx="465.6" cy="385.8" r="27.26" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(465.6 385.8) rotate(0) scale(0.7)"/>
+  <circle cx="561.6" cy="314.76" r="27.02" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(561.6 314.76) rotate(0) scale(0.68)"/>
+  <circle cx="619.2" cy="328.2" r="25.82" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(619.2 328.2) rotate(0) scale(0.56)"/>
+  <circle cx="734.4" cy="222.6" r="26.78" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(734.4 222.6) rotate(0) scale(0.65)"/>
+  <circle cx="792" cy="385.8" r="25.82" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(792 385.8) rotate(0) scale(0.56)"/>
+  <circle cx="840" cy="357" r="23.9" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(840 357) rotate(0) scale(0.37)"/>
+  <circle cx="907.2" cy="347.4" r="26.3" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(907.2 347.4) rotate(0) scale(0.61)"/>
+  <circle cx="1003.2" cy="241.8" r="25.34" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(1003.2 241.8) rotate(0) scale(0.51)"/>
+  <circle cx="667.2" cy="395.4" r="23.9" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(667.2 395.4) rotate(0) scale(0.37)"/>
+  <circle cx="936" cy="318.6" r="22.56" fill="#ebb7a0" stroke="#eba48f" stroke-width="1.4" stroke-dasharray="4 5" fill-opacity=".032" stroke-opacity=".86"/>
+  <use xlink:href="#boulder" transform="translate(936 318.6) rotate(0) scale(0.35)"/>
+  <path d="M120 309L1080 309" fill="none" stroke="#eaf0f3" stroke-width="2.1" stroke-dasharray="7 7"/>
+  <path d="M120,309 125.75,309 131.51,309.02 137.26,309.08 143.01,309.2 148.76,309.39 154.51,309.67 160.25,310.04 165.99,310.5 171.71,311.06 177.43,311.71 183.13,312.45 188.83,313.3 194.5,314.27 200.14,315.37 205.76,316.63 211.33,318.05 216.86,319.63 222.35,321.38 227.78,323.27 233.16,325.31 238.48,327.49 243.75,329.8 248.97,332.22 254.14,334.74 259.27,337.34 264.37,340.02 269.43,342.75 274.47,345.53 279.5,348.32 284.53,351.12 289.57,353.9 294.62,356.64 299.71,359.32 304.86,361.91 310.07,364.34 315.37,366.57 320.78,368.52 326.31,370.12 331.94,371.32 337.64,372.1 343.38,372.46 349.13,372.42 354.86,372 360.56,371.21 366.21,370.1 371.78,368.68 377.28,366.99 382.7,365.07 388.05,362.93 393.31,360.62 398.52,358.16 403.67,355.6 408.77,352.94 413.84,350.22 418.88,347.44 423.9,344.63 428.9,341.79 433.89,338.92 438.88,336.05 443.86,333.17 448.84,330.29 453.82,327.42 458.8,324.54 463.79,321.66 468.77,318.79 473.75,315.91 478.74,313.04 483.74,310.19 488.75,307.37 493.79,304.58 498.85,301.84 503.94,299.16 509.06,296.55 514.23,294.03 519.45,291.59 524.71,289.27 530.03,287.08 535.41,285.04 540.85,283.16 546.35,281.48 551.91,280 557.53,278.77 563.2,277.78 568.9,277.02 574.63,276.45 580.36,276.05 586.11,275.77 591.86,275.59 597.61,275.48 603.37,275.42 609.12,275.4 614.87,275.4 620.63,275.4 626.38,275.4 632.14,275.4 637.89,275.4 643.64,275.4 649.4,275.39 655.15,275.35 660.9,275.23 666.65,275 672.39,274.63 678.12,274.07 683.82,273.34 689.5,272.42 695.15,271.32 700.76,270.06 706.34,268.63 711.87,267.04 717.36,265.33 722.82,263.5 728.24,261.58 733.63,259.58 739.01,257.52 744.37,255.43 749.72,253.33 755.09,251.25 760.47,249.22 765.88,247.27 771.33,245.42 776.83,243.71 782.37,242.17 787.97,240.84 793.62,239.76 799.31,238.95 805.04,238.46 810.79,238.29 816.54,238.48 822.27,239.03 827.95,239.92 833.58,241.1 839.16,242.53 844.67,244.16 850.14,245.97 855.55,247.91 860.93,249.95 866.28,252.07 871.61,254.24 876.93,256.43 882.25,258.62 887.57,260.8 892.91,262.95 898.26,265.06 903.64,267.12 909.03,269.11 914.46,271.04 919.89,272.91 925.35,274.75 930.81,276.57 936.27,278.37 941.74,280.17 947.21,281.95 952.69,283.69 958.19,285.39 963.7,287.02 969.24,288.57 974.81,290.05 980.39,291.44 985.99,292.75 991.61,293.97 997.25,295.11 1002.91,296.17 1008.57,297.18 1014.24,298.14 1019.92,299.09 1025.6,300.02 1031.27,300.96 1036.95,301.9 1042.63,302.83 1048.3,303.77 1053.98,304.71 1059.66,305.64 1065.33,306.58 1071.01,307.52 1076.69,308.45 1080,309" fill="none" stroke="#0d151e" stroke-width="9"/>
+  <path d="M120,309 125.75,309 131.51,309.02 137.26,309.08 143.01,309.2 148.76,309.39 154.51,309.67 160.25,310.04 165.99,310.5 171.71,311.06 177.43,311.71 183.13,312.45 188.83,313.3 194.5,314.27 200.14,315.37 205.76,316.63 211.33,318.05 216.86,319.63 222.35,321.38 227.78,323.27 233.16,325.31 238.48,327.49 243.75,329.8 248.97,332.22 254.14,334.74 259.27,337.34 264.37,340.02 269.43,342.75 274.47,345.53 279.5,348.32 284.53,351.12 289.57,353.9 294.62,356.64 299.71,359.32 304.86,361.91 310.07,364.34 315.37,366.57 320.78,368.52 326.31,370.12 331.94,371.32 337.64,372.1 343.38,372.46 349.13,372.42 354.86,372 360.56,371.21 366.21,370.1 371.78,368.68 377.28,366.99 382.7,365.07 388.05,362.93 393.31,360.62 398.52,358.16 403.67,355.6 408.77,352.94 413.84,350.22 418.88,347.44 423.9,344.63 428.9,341.79 433.89,338.92 438.88,336.05 443.86,333.17 448.84,330.29 453.82,327.42 458.8,324.54 463.79,321.66 468.77,318.79 473.75,315.91 478.74,313.04 483.74,310.19 488.75,307.37 493.79,304.58 498.85,301.84 503.94,299.16 509.06,296.55 514.23,294.03 519.45,291.59 524.71,289.27 530.03,287.08 535.41,285.04 540.85,283.16 546.35,281.48 551.91,280 557.53,278.77 563.2,277.78 568.9,277.02 574.63,276.45 580.36,276.05 586.11,275.77 591.86,275.59 597.61,275.48 603.37,275.42 609.12,275.4 614.87,275.4 620.63,275.4 626.38,275.4 632.14,275.4 637.89,275.4 643.64,275.4 649.4,275.39 655.15,275.35 660.9,275.23 666.65,275 672.39,274.63 678.12,274.07 683.82,273.34 689.5,272.42 695.15,271.32 700.76,270.06 706.34,268.63 711.87,267.04 717.36,265.33 722.82,263.5 728.24,261.58 733.63,259.58 739.01,257.52 744.37,255.43 749.72,253.33 755.09,251.25 760.47,249.22 765.88,247.27 771.33,245.42 776.83,243.71 782.37,242.17 787.97,240.84 793.62,239.76 799.31,238.95 805.04,238.46 810.79,238.29 816.54,238.48 822.27,239.03 827.95,239.92 833.58,241.1 839.16,242.53 844.67,244.16 850.14,245.97 855.55,247.91 860.93,249.95 866.28,252.07 871.61,254.24 876.93,256.43 882.25,258.62 887.57,260.8 892.91,262.95 898.26,265.06 903.64,267.12 909.03,269.11 914.46,271.04 919.89,272.91 925.35,274.75 930.81,276.57 936.27,278.37 941.74,280.17 947.21,281.95 952.69,283.69 958.19,285.39 963.7,287.02 969.24,288.57 974.81,290.05 980.39,291.44 985.99,292.75 991.61,293.97 997.25,295.11 1002.91,296.17 1008.57,297.18 1014.24,298.14 1019.92,299.09 1025.6,300.02 1031.27,300.96 1036.95,301.9 1042.63,302.83 1048.3,303.77 1053.98,304.71 1059.66,305.64 1065.33,306.58 1071.01,307.52 1076.69,308.45 1080,309" fill="none" stroke="#92dfd5" stroke-width="4.8"/>
+  <circle cx="120" cy="309" r="10" fill="#0d151e" stroke="#92dfd5" stroke-width="4"/>
+  <text x="120" y="281" class="strong" text-anchor="middle">A</text>
+  <circle cx="1080" cy="309" r="10" fill="#0d151e" stroke="#92dfd5" stroke-width="4"/>
+  <text x="1080" y="281" class="strong" text-anchor="middle">B</text>
+  <path d="M65 466L108 466" fill="none" stroke="#92dfd5" stroke-width="4"/>
+  <text x="122" y="473" class="strong teal" text-anchor="start">Plan  ·  105.23 m</text>
+  <path d="M345 466L388 466" fill="none" stroke="#eaf0f3" stroke-width="2" stroke-dasharray="7 7"/>
+  <text x="400" y="473" class="hint" text-anchor="start">Straight  ·  100 m</text>
+  <circle cx="655" cy="467" r="12" fill="none" stroke="#eba48f" stroke-width="2" stroke-dasharray="4 4"/>
+  <text x="679" y="473" class="hint" text-anchor="start">Exclusion zone</text>
+  <text x="1141" y="473" class="hint" text-anchor="end">0.33 m min. clearance</text>
+  <text x="602" y="507" class="small" text-anchor="middle">Five conflicts on the straight line. The planned route clears all five.</text>
+  <rect x="32" y="546" width="360" height="219" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <rect x="420" y="546" width="360" height="219" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <rect x="808" y="546" width="360" height="219" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <text x="54" y="587" class="flag" text-anchor="start">1</text>
+  <text x="89" y="587" class="head" text-anchor="start">Sample pairs</text>
+  <circle cx="60" cy="623" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="75" y="630" class="hint default" text-anchor="start">30 paths at Mons Mouton</text>
+  <circle cx="60" cy="658" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="75" y="665" class="hint default" text-anchor="start">240 × 240 m area</text>
+  <circle cx="60" cy="693" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="75" y="700" class="hint default" text-anchor="start">100 m separation</text>
+  <text x="55" y="738" class="hint" text-anchor="start">Retry invalid pairs.</text>
+  <text x="442" y="587" class="flag" text-anchor="start">2</text>
+  <text x="477" y="587" class="head" text-anchor="start">Check the spline</text>
+  <text x="442" y="630" class="hint" text-anchor="start">Avoid rocks ≥ 25 cm and</text>
+  <text x="442" y="663" class="hint" text-anchor="start">craters ≥ 2.5 m across.</text>
+  <text x="442" y="696" class="hint" text-anchor="start">Turn radius ≥ 6 m</text>
+  <circle cx="448" cy="728" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="463" y="735" class="hint default" text-anchor="start">Slope limit 25°</text>
+  <text x="830" y="587" class="flag" text-anchor="start">3</text>
+  <text x="865" y="587" class="head" text-anchor="start">Replay and save</text>
+  <circle cx="836" cy="623" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="851" y="630" class="hint default" text-anchor="start">20 Hz motion and IMU</text>
+  <circle cx="836" cy="658" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="851" y="665" class="hint default" text-anchor="start">1 Hz camera and OS1</text>
+  <text x="831" y="701" class="hint" text-anchor="start">One MCAP per route</text>
+  <text x="831" y="734" class="hint" text-anchor="start">and a hillshade report.</text>
+  <path d="M396 655L416 655" fill="none" stroke="#92dfd5" stroke-width="3" marker-end="url(#arrow92dfd5)"/>
+  <path d="M784 655L804 655" fill="none" stroke="#92dfd5" stroke-width="3" marker-end="url(#arrow92dfd5)"/>
+  <path d="M32 785L1168 785" fill="none" stroke="#3b5062" stroke-width="1.5"/>
+  <text x="33" y="823" class="code" text-anchor="start">--plan-only  /  --resume</text>
+  <text x="1166" y="822" class="hint" text-anchor="end">Replay follows the path without simulating slip or impacts.</text>
+</svg>

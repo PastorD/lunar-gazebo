@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="848" viewBox="0 0 1200 848" role="img" aria-labelledby="title description">
+  <title id="title">Lunar Gazebo · Lunar photometry</title>
+  <desc id="description">The incidence and emission angles are measured from the surface normal. Phase is the angle between the Sun and sensor directions. At a fixed nadir view, compare six computed radiance factors. CPU rays feed optional OpenGL shading and two image outputs.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, "Liberation Sans", sans-serif; font-size: 24px; fill: #eaf0f3 }
+      .title { font-size: 45px; font-weight: bold; letter-spacing: -1.2px }
+      .head { font-size: 29px; font-weight: bold; letter-spacing: -.5px }
+      .tag { font-size: 20px; font-weight: bold; letter-spacing: 1.8px; fill: #92dfd5 }
+      .flag, .code { font-family: "Liberation Mono", Consolas, monospace; font-size: 21px; fill: #92dfd5 }
+      .hint { font-size: 22px; fill: #bdcbd5 }
+      .small { font-size: 20px; fill: #bdcbd5 }
+      .strong { font-weight: bold }
+      .value { font-size: 32px; font-weight: bold }
+      .teal { fill: #92dfd5 }
+      .blue { fill: #96beed }
+      .coral { fill: #eba48f }
+      .default { font-weight: bold; fill: #ffca80 }
+    </style>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#6995b2" stroke-opacity=".14"/>
+    </pattern>
+    <marker id="arrow92dfd5" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#92dfd5"/>
+    </marker>
+    <marker id="arroweaf0f3" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#eaf0f3"/>
+    </marker>
+    <marker id="arrow96beed" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#96beed"/>
+    </marker>
+    <marker id="arroweba48f" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#eba48f"/>
+    </marker>
+    </defs>
+  <rect x="0" y="0" width="1200" height="848" rx="22" fill="#0d151e" stroke="none"/>
+  <text x="32" y="40" class="tag" text-anchor="start">LUNAR GAZEBO    /    04</text>
+  <text x="30" y="94" class="title" text-anchor="start">Lunar photometry</text>
+  <circle cx="866" cy="77" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="883" y="84" class="hint" text-anchor="start">Defaults for</text>
+  <text x="1009" y="84" class="code default" text-anchor="start">lunar run</text>
+  <rect x="32" y="123" width="594" height="417" rx="14" fill="#131f2a" stroke="#3b5062"/>
+  <text x="56" y="165" class="head" text-anchor="start">At a surface point</text>
+  <text x="603" y="163" class="hint" text-anchor="end">Ray geometry</text>
+  <path d="M33 416L78 407 140 411 187 394 227 402 280 407 361 407 393 412 429 408 472 392 501 400 534 407 580 393 625 395V441H33Z" fill="#3e5161" stroke="none" stroke-width="0"/>
+  <path d="M33 416L78 407 140 411 187 394 227 402 280 407 361 407 393 412 429 408 472 392 501 400 534 407 580 393 625 395" fill="none" stroke="#bdcbd5" stroke-width="2.4"/>
+  <path d="M125 261L135 261" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M120.98 276L129.64 281" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M110 286.98L115 295.64" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M95 291L95 301" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M80 286.98L75 295.64" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M69.02 276L60.36 281" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M65 261L55 261" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M69.02 246L60.36 241" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M80 235.02L75 226.36" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M95 231L95 221" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M110 235.02L115 226.36" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <path d="M120.98 246L129.64 241" fill="none" stroke="#ffca80" stroke-width="3"/>
+  <circle cx="95" cy="261" r="23" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="95" y="207" class="hint strong" text-anchor="middle">Sun</text>
+<g transform="translate(536 241) rotate(-39)">
+    <path d="M-45-11H-29L-16-18H19V18H-16L-29 11H-45Z" fill="#758d9f"/>
+    <rect x="-21" y="-25" width="56" height="50" rx="6" fill="#d3dde1"/>
+    <path d="M-39-13V13M-32-13V13M-10-15V15M-1-15V15" stroke="#3b5565" stroke-width="4"/>
+    <rect x="10" y="-15" width="15" height="10" fill="#479996"/>
+  </g>
+  <text x="524" y="199" class="hint strong" text-anchor="middle">Camera</text>
+  <path d="M329 407L136 287" fill="none" stroke="#eaf0f3" stroke-width="3" marker-end="url(#arroweaf0f3)"/>
+  <path d="M329 407L329 218" fill="none" stroke="#96beed" stroke-width="3" marker-end="url(#arrow96beed)"/>
+  <path d="M329 407L493 275" fill="none" stroke="#92dfd5" stroke-width="3" marker-end="url(#arrow92dfd5)"/>
+  <text x="329" y="201" class="hint strong" text-anchor="middle">Normal</text>
+  <path d="M261.06 364.76A80 80 0 0 1 329 327" fill="none" stroke="#eaf0f3" stroke-width="2"/>
+  <path d="M329 327A80 80 0 0 1 391.32 356.84" fill="none" stroke="#92dfd5" stroke-width="2"/>
+  <path d="M205.86 330.44A145 145 0 0 1 441.96 316.08" fill="none" stroke="#8ca1b4" stroke-width="2" stroke-dasharray="7 7"/>
+  <text x="305" y="368" class="strong" text-anchor="middle">i</text>
+  <text x="350" y="368" class="strong teal" text-anchor="middle">e</text>
+  <text x="384" y="261" class="strong" text-anchor="middle">g</text>
+  <circle cx="329" cy="407" r="7" fill="#92dfd5" stroke="#0d151e" stroke-width="2"/>
+  <text x="56" y="481" class="strong" text-anchor="start">i   Incidence</text>
+  <text x="247" y="481" class="teal strong" text-anchor="start">e   Emission</text>
+  <text x="441" y="481" class="strong" text-anchor="start">g   Phase</text>
+  <text x="56" y="518" class="small" text-anchor="start">All three vectors point away from the surface.</text>
+  <rect x="645" y="123" width="523" height="417" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <text x="670" y="165" class="head" text-anchor="start">Reflectance laws</text>
+  <text x="1142" y="165" class="code" text-anchor="end">--model</text>
+  <text x="670" y="206" class="hint" text-anchor="start">I/F at 30° incidence, looking straight down</text>
+  <path d="M670 225L1142 225" fill="none" stroke="#3b5062" stroke-width="1.5"/>
+  <!-- radiance_factor(cos(30 deg), 1, radians(30), model) with the bundled optical presets. -->
+  <circle cx="674" cy="257" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="689" y="264" class="body default" text-anchor="start">Hapke</text>
+  <rect x="895" y="250" width="138" height="11" rx="4" fill="#324555" stroke="none"/>
+  <rect x="895" y="250" width="105.9" height="11" rx="4" fill="#ffca80" stroke="none"/>
+  <text x="1143" y="264" class="code" text-anchor="end">0.09209</text>
+  <text x="689" y="311" class="body" text-anchor="start">Lambert</text>
+  <rect x="895" y="297" width="138" height="11" rx="4" fill="#324555" stroke="none"/>
+  <rect x="895" y="297" width="119.51" height="11" rx="4" fill="#92dfd5" stroke="none"/>
+  <text x="1143" y="311" class="code" text-anchor="end">0.10392</text>
+  <text x="689" y="358" class="body" text-anchor="start">Lommel–Seeliger</text>
+  <rect x="895" y="344" width="138" height="11" rx="4" fill="#324555" stroke="none"/>
+  <rect x="895" y="344" width="128.09" height="11" rx="4" fill="#92dfd5" stroke="none"/>
+  <text x="1143" y="358" class="code" text-anchor="end">0.11138</text>
+  <text x="689" y="405" class="body" text-anchor="start">LROC 4</text>
+  <rect x="895" y="391" width="138" height="11" rx="4" fill="#324555" stroke="none"/>
+  <rect x="895" y="391" width="58.36" height="11" rx="4" fill="#92dfd5" stroke="none"/>
+  <text x="1143" y="405" class="code" text-anchor="end">0.05075</text>
+  <text x="689" y="452" class="body" text-anchor="start">LROC 7</text>
+  <rect x="895" y="438" width="138" height="11" rx="4" fill="#324555" stroke="none"/>
+  <rect x="895" y="438" width="100.74" height="11" rx="4" fill="#92dfd5" stroke="none"/>
+  <text x="1143" y="452" class="code" text-anchor="end">0.08760</text>
+  <text x="689" y="499" class="body" text-anchor="start">Shkuratov</text>
+  <rect x="895" y="485" width="138" height="11" rx="4" fill="#324555" stroke="none"/>
+  <rect x="895" y="485" width="105.41" height="11" rx="4" fill="#92dfd5" stroke="none"/>
+  <text x="1143" y="499" class="code" text-anchor="end">0.09166</text>
+  <rect x="32" y="563" width="360" height="198" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <rect x="420" y="563" width="360" height="198" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <rect x="808" y="563" width="360" height="198" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <text x="54" y="606" class="flag" text-anchor="start">1</text>
+  <text x="89" y="606" class="head" text-anchor="start">Trace on CPU</text>
+  <text x="54" y="647" class="hint" text-anchor="start">Embree finds the surface</text>
+  <text x="54" y="677" class="hint" text-anchor="start">and checks sunlight.</text>
+  <circle cx="59" cy="719" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="74" y="726" class="hint default" text-anchor="start">1 solar ray per hit</text>
+  <text x="442" y="606" class="flag" text-anchor="start">2</text>
+  <text x="477" y="606" class="head" text-anchor="start">Shade the hit</text>
+  <circle cx="448" cy="642" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="463" y="649" class="code default" text-anchor="start">cpu</text>
+  <text x="535" y="649" class="hint" text-anchor="start">NumPy float64</text>
+  <text x="463" y="688" class="code" text-anchor="start">gpu</text>
+  <text x="535" y="688" class="hint" text-anchor="start">Hardware GLSL</text>
+  <text x="463" y="727" class="code" text-anchor="start">gl</text>
+  <text x="535" y="727" class="hint" text-anchor="start">Software allowed</text>
+  <text x="830" y="606" class="flag" text-anchor="start">3</text>
+  <text x="865" y="606" class="head" text-anchor="start">Average I/F</text>
+  <text x="830" y="647" class="hint" text-anchor="start">Linear float32 output</text>
+  <text x="830" y="682" class="hint" text-anchor="start">plus a grayscale preview</text>
+  <text x="830" y="717" class="hint" text-anchor="start">with gain and sRGB.</text>
+  <path d="M396 663L416 663" fill="none" stroke="#92dfd5" stroke-width="3" marker-end="url(#arrow92dfd5)"/>
+  <path d="M784 663L804 663" fill="none" stroke="#92dfd5" stroke-width="3" marker-end="url(#arrow92dfd5)"/>
+  <path d="M32 782L1168 782" fill="none" stroke="#3b5062" stroke-width="1.5"/>
+  <circle cx="39" cy="817" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="54" y="824" class="code default" text-anchor="start">--hour 14  --season 270</text>
+  <text x="1165" y="824" class="hint" text-anchor="end">The Gazebo viewport keeps its native PBR lighting.</text>
+</svg>

@@ -21,6 +21,17 @@ Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocke
 
 Gold dots mark the defaults for `lunar run`. Select the diagram to see it at full size. The [trajectory collector](#collect-random-trajectories-and-ros-2-bags) has its own settings.
 
+### Module diagrams
+
+| Open the SVG | Explore the implementation |
+|---|---|
+| [01 · DEM loading](docs/images/module-dem.svg) | [Select a south polar grid, blend its edges and trace the horizon](docs/terrain.md#site-selection-and-measured-elevation) |
+| [02 · Terrain augmentation](docs/images/module-terrain.svg) | [Follow the moving mesh and see how craters and rocks form](docs/terrain.md#terrain-generation-and-streaming) |
+| [03 · Gazebo core](docs/images/module-core.svg) | [Drive the rover and compare the two sensor paths](#run) |
+| [04 · Lunar photometry](docs/images/module-photometry.svg) | [Trace a light ray and compare six reflectance laws](docs/photometry.md#choosing-a-model) |
+| [05 · Terramechanics](docs/images/module-soil.svg) | [Compare wheel support and rut formation across three contact models](docs/soil.md) |
+| [06 · Offline trajectory collection](docs/images/module-collector.svg) | [Plan around hazards and record an MCAP bag for each path](#collect-random-trajectories-and-ros-2-bags) |
+
 ## Choose a starting point
 
 | Goal | Terrain and contact | Imaging |
@@ -55,6 +66,10 @@ For terrain snapshots alone use `uv sync --locked` and skip the Gazebo and CMake
 
 ## Collect random trajectories and ROS 2 bags
 
+[![The offline planner avoids five obstacles on a 100 m chord, then replays motion to record sensors and a ROS 2 bag.](docs/images/module-collector.svg)](docs/images/module-collector.svg)
+
+The diagram uses a level test field with fixed obstacles to isolate the planner. Its 100 m waypoint separation yields a 105.23 m path. The default campaign samples random pairs on lunar terrain.
+
 Run from the checkout with uv. The default [configuration](https://github.com/PastorD/lunar-gazebo/blob/main/configs/trajectories.toml) requests 30 independent traverses within 240 × 240 m at Mons Mouton. The first run downloads and checks the elevation grids. Allow about 1.4 GB of output at the default sensor rates. Each worker builds its own ray scene, so start with one worker on memory-limited machines.
 
 ```bash
@@ -79,6 +94,8 @@ ros2 bag play output/survey/route_001/bag
 ```
 
 ## Run
+
+[![Gazebo Jetty receives drive commands, updates the six-wheel rover and supplies native sensors at 10 Hz and a separate terrain ray tracer at a target of 1 Hz.](docs/images/module-core.svg)](docs/images/module-core.svg)
 
 From the repository root, try one command at a time. The first run downloads roughly 110 MiB of regional data plus 39–68 MiB where a fine site is available. Reuse the cache at `~/.cache/lunar-gazebo` or set `--cache`. Use a separate output directory per experiment.
 

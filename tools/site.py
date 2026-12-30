@@ -76,7 +76,7 @@ def gallery(records):
         for key, (name, desc) in GUIDES.items()
     )
     return f"""<div class="intro"><p class="eyebrow">01 &nbsp; / &nbsp; SITE GALLERY</p><h1>At the lunar south pole</h1>
-<p>Explore eight simulated left-camera views at the same Hapke exposure. Five sites use <a href="terrain.html#site-selection-and-measured-elevation">PGDA Product 104</a> for local relief. The others use the regional LOLA grid. <a href="start.html#simulator-overview">View the simulator diagram →</a></p></div>
+<p>Explore eight simulated left-camera views at the same Hapke exposure. Five sites use <a href="terrain.html#site-selection-and-measured-elevation">PGDA Product 104</a> for local relief. The others use the regional LOLA grid. <a href="start.html#simulator-overview">Overview and module diagrams →</a></p></div>
 <div class="gallery"><div class="view">
 <figure><a id="open" href="images/mouton-hapke.png" title="Open full image"><img id="frame" width="896" height="504" src="images/mouton-hapke.png" alt="Simulated view of Mons Mouton"></a>
 <figcaption><small id="counter">01 / 08</small><h2 id="name" aria-live="polite">Mons Mouton</h2></figcaption></figure>

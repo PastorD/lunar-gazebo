@@ -1,0 +1,203 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="848" viewBox="0 0 1200 848" role="img" aria-labelledby="title description">
+  <title id="title">Lunar Gazebo · Terrain augmentation</title>
+  <desc id="description">As the rover moves nine metres east, the standard rolling window replaces 18 of 40 tiles. The near mesh uses 6.25 cm cells. Seeded synthetic craters erode with age. Both movable and embedded rocks collide with the rover.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, "Liberation Sans", sans-serif; font-size: 24px; fill: #eaf0f3 }
+      .title { font-size: 45px; font-weight: bold; letter-spacing: -1.2px }
+      .head { font-size: 29px; font-weight: bold; letter-spacing: -.5px }
+      .tag { font-size: 20px; font-weight: bold; letter-spacing: 1.8px; fill: #92dfd5 }
+      .flag, .code { font-family: "Liberation Mono", Consolas, monospace; font-size: 21px; fill: #92dfd5 }
+      .hint { font-size: 22px; fill: #bdcbd5 }
+      .small { font-size: 20px; fill: #bdcbd5 }
+      .strong { font-weight: bold }
+      .value { font-size: 32px; font-weight: bold }
+      .teal { fill: #92dfd5 }
+      .blue { fill: #96beed }
+      .coral { fill: #eba48f }
+      .default { font-weight: bold; fill: #ffca80 }
+    </style>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#6995b2" stroke-opacity=".14"/>
+    </pattern>
+    <marker id="arrow92dfd5" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#92dfd5"/>
+    </marker>
+    <marker id="arroweaf0f3" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#eaf0f3"/>
+    </marker>
+    <marker id="arrow96beed" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#96beed"/>
+    </marker>
+    <marker id="arroweba48f" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#eba48f"/>
+    </marker>
+    <g id="boulder">
+      <path fill="#43505d" d="M-9 3 2 7 28 9 10 2Z"/>
+      <path fill="#687689" d="M-10 3-9-5-3-10 6-9 11-2 8 4 0 6Z"/>
+      <path fill="#eff0e9" d="M-10 3-9-5-3-10 6-9 1-3Z"/>
+      <path fill="#adb9c4" d="M-10 3 1-3 0 6Z"/>
+    </g>
+
+    </defs>
+  <rect x="0" y="0" width="1200" height="848" rx="22" fill="#0d151e" stroke="none"/>
+  <text x="32" y="40" class="tag" text-anchor="start">LUNAR GAZEBO    /    02</text>
+  <text x="30" y="94" class="title" text-anchor="start">Terrain augmentation</text>
+  <circle cx="866" cy="77" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="883" y="84" class="hint" text-anchor="start">Defaults for</text>
+  <text x="1009" y="84" class="code default" text-anchor="start">lunar run</text>
+  <rect x="32" y="123" width="685" height="399" rx="14" fill="#131f2a" stroke="#3b5062"/>
+  <text x="55" y="164" class="head" text-anchor="start">Rolling mesh</text>
+  <text x="692" y="163" class="hint" text-anchor="end">Standard  ·  128 m across</text>
+  <!-- Plan view from RollingWindow.update at (0, 0) and (9, 0) metres. Tile edges and pitch are different quantities. -->
+  <rect x="158" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="158" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="158" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="158" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="174" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="174" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="174" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="174" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="206" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="206" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="206" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="206" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="126" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="126" y="323" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="126" y="291" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="126" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="158" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="158" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="222" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="222" y="323" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="222" y="291" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="222" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="62" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="62" y="323" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="62" y="259" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="62" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="126" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="126" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="190" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="254" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="254" y="323" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="254" y="259" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="254" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="62" y="195" width="256" height="256" rx="0" fill="none" stroke="#6989a2" stroke-width="2"/>
+  <rect x="126" y="259" width="128" height="128" rx="0" fill="none" stroke="#96beed" stroke-width="2"/>
+  <rect x="158" y="291" width="64" height="64" rx="0" fill="none" stroke="#92dfd5" stroke-width="2"/>
+  <circle cx="190" cy="323" r="10" fill="#0d151e" stroke="#eaf0f3" stroke-width="1.8"/>
+  <path d="M186 318l11 5 -11 5Z" fill="#eaf0f3" stroke="none" stroke-width="0"/>
+  <rect x="560" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="560" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="560" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="560" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="576" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="576" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="576" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="576" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="592" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="592" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="592" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="592" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="608" y="339" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="608" y="323" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="608" y="307" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="608" y="291" width="16" height="16" rx="0" fill="#5bbab5" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="496" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="496" y="323" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="496" y="291" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="496" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="528" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="528" y="323" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="528" y="291" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="528" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="560" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="560" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="592" y="355" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="592" y="259" width="32" height="32" rx="0" fill="#326778" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="432" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="432" y="323" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="432" y="259" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="432" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="496" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="496" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="560" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="560" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="624" y="387" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="624" y="323" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="624" y="259" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="624" y="195" width="64" height="64" rx="0" fill="#263d52" stroke="#0c1822" stroke-width="1.6"/>
+  <rect x="432" y="195" width="256" height="256" rx="0" fill="none" stroke="#6989a2" stroke-width="2"/>
+  <rect x="496" y="259" width="128" height="128" rx="0" fill="none" stroke="#96beed" stroke-width="2"/>
+  <rect x="560" y="291" width="64" height="64" rx="0" fill="none" stroke="#92dfd5" stroke-width="2"/>
+  <circle cx="578" cy="323" r="10" fill="#0d151e" stroke="#eaf0f3" stroke-width="1.8"/>
+  <path d="M574 318l11 5 -11 5Z" fill="#eaf0f3" stroke="none" stroke-width="0"/>
+  <text x="190" y="491" class="hint" text-anchor="middle">At spawn  ·  40 tiles</text>
+  <text x="560" y="491" class="hint" text-anchor="middle">18 tiles replaced</text>
+  <text x="375" y="299" class="strong" text-anchor="middle">9 m</text>
+  <path d="M335 322L414 322" fill="none" stroke="#92dfd5" stroke-width="3" marker-end="url(#arrow92dfd5)"/>
+  <text x="375" y="355" class="hint" text-anchor="middle">east</text>
+  <rect x="735" y="123" width="433" height="399" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <text x="759" y="164" class="head" text-anchor="start">Mesh spacing</text>
+  <text x="1143" y="162" class="code" text-anchor="end">--quality</text>
+  <circle cx="765" cy="200" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="780" y="207" class="body default" text-anchor="start">standard</text>
+  <text x="915" y="207" class="hint" text-anchor="start">at the spawn point</text>
+  <rect x="761" y="284" width="19" height="19" rx="2" fill="#5bbab5" stroke="#75e0d1"/>
+  <text x="793" y="301" class="hint" text-anchor="start">Near</text>
+  <text x="1030" y="301" class="strong" text-anchor="end">6.25 cm</text>
+  <text x="1140" y="301" class="hint" text-anchor="end">8 m</text>
+  <rect x="761" y="323" width="19" height="19" rx="2" fill="#326778" stroke="#5899b2"/>
+  <text x="793" y="340" class="hint" text-anchor="start">Middle</text>
+  <text x="1030" y="340" class="strong" text-anchor="end">25 cm</text>
+  <text x="1140" y="340" class="hint" text-anchor="end">16 m</text>
+  <rect x="761" y="362" width="19" height="19" rx="2" fill="#263d52" stroke="#6885a1"/>
+  <text x="793" y="379" class="hint" text-anchor="start">Outer</text>
+  <text x="1030" y="379" class="strong" text-anchor="end">50 cm</text>
+  <text x="1140" y="379" class="hint" text-anchor="end">32 m</text>
+  <text x="760" y="256" class="tag" text-anchor="start">RING</text>
+  <text x="1030" y="256" class="tag" text-anchor="end">CELL</text>
+  <text x="1140" y="256" class="tag" text-anchor="end">TILE</text>
+  <path d="M760 269L1141 269" fill="none" stroke="#3b5062" stroke-width="1.5"/>
+  <path d="M760 400L1141 400" fill="none" stroke="#3b5062" stroke-width="1.5"/>
+  <text x="760" y="439" class="hint" text-anchor="start">Other near-mesh settings</text>
+  <text x="760" y="482" class="body" text-anchor="start">fast  12.5 cm</text>
+  <text x="1140" y="482" class="body" text-anchor="end">fine  2.5 cm</text>
+  <rect x="32" y="540" width="549" height="221" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <text x="56" y="581" class="head" text-anchor="start">Crater erosion</text>
+  <text x="555" y="581" class="hint" text-anchor="end">6 m bowl</text>
+  <!-- terrain.Crater.elevation for a 6 m example with fresh depth ratio 0.20. Heights exaggerated. -->
+  <path d="M59 644L555 644" fill="none" stroke="#3b5062" stroke-width="1.5" stroke-dasharray="7 7"/>
+  <path d="M60,644 63.62,644 67.24,644 70.85,644 74.47,644 78.09,644 81.71,644 85.32,644 88.94,644 92.56,644 96.18,644 99.79,644 103.41,644 107.03,643.99 110.65,643.99 114.26,643.97 117.88,643.95 121.5,643.91 125.12,643.83 128.74,643.7 132.35,643.49 135.97,643.18 139.59,642.73 143.21,642.09 146.82,641.21 150.44,640.08 154.06,638.7 157.68,637.09 161.29,635.3 164.91,633.41 168.53,631.57 172.15,629.93 175.76,628.62 179.38,627.76 183,627.44 186.62,631.6 190.24,636.17 193.85,641.09 197.47,646.23 201.09,651.46 204.71,656.61 208.32,661.55 211.94,666.2 215.56,670.5 219.18,674.44 222.79,678.02 226.41,681.23 230.03,684.14 233.65,686.8 237.26,689.24 240.88,691.5 244.5,693.59 248.12,695.51 251.74,697.31 255.35,698.99 258.97,700.54 262.59,701.98 266.21,703.3 269.82,704.5 273.44,705.59 277.06,706.56 280.68,707.42 284.29,708.17 287.91,708.8 291.53,709.31 295.15,709.71 298.76,710 302.38,710.18 306,710.24 309.62,710.18 313.24,710 316.85,709.71 320.47,709.31 324.09,708.8 327.71,708.17 331.32,707.42 334.94,706.56 338.56,705.59 342.18,704.5 345.79,703.3 349.41,701.98 353.03,700.54 356.65,698.99 360.26,697.31 363.88,695.51 367.5,693.59 371.12,691.5 374.74,689.24 378.35,686.8 381.97,684.14 385.59,681.23 389.21,678.02 392.82,674.44 396.44,670.5 400.06,666.2 403.68,661.55 407.29,656.61 410.91,651.46 414.53,646.23 418.15,641.09 421.76,636.17 425.38,631.6 429,627.44 432.62,627.76 436.24,628.62 439.85,629.93 443.47,631.57 447.09,633.41 450.71,635.3 454.32,637.09 457.94,638.7 461.56,640.08 465.18,641.21 468.79,642.09 472.41,642.73 476.03,643.18 479.65,643.49 483.26,643.7 486.88,643.83 490.5,643.91 494.12,643.95 497.74,643.97 501.35,643.99 504.97,643.99 508.59,644 512.21,644 515.82,644 519.44,644 523.06,644 526.68,644 530.29,644 533.91,644 537.53,644 541.15,644 544.76,644 548.38,644 552,644" fill="none" stroke="#92dfd5" stroke-width="3.8"/>
+  <path d="M70 715L102 715" fill="none" stroke="#92dfd5" stroke-width="3.5"/>
+  <text x="112" y="722" class="small" text-anchor="start">Fresh</text>
+  <path d="M60,644.2 63.62,644.25 67.24,644.3 70.85,644.36 74.47,644.42 78.09,644.49 81.71,644.57 85.32,644.66 88.94,644.76 92.56,644.87 96.18,644.99 99.79,645.12 103.41,645.26 107.03,645.41 110.65,645.58 114.26,645.76 117.88,645.95 121.5,646.16 125.12,646.38 128.74,646.62 132.35,646.87 135.97,647.13 139.59,647.41 143.21,647.71 146.82,648.02 150.44,648.35 154.06,648.69 157.68,649.05 161.29,649.42 164.91,649.81 168.53,650.21 172.15,650.62 175.76,651.05 179.38,651.49 183,651.94 186.62,652.4 190.24,652.87 193.85,653.34 197.47,653.83 201.09,654.32 204.71,654.81 208.32,655.31 211.94,655.81 215.56,656.31 219.18,656.81 222.79,657.31 226.41,657.8 230.03,658.28 233.65,658.76 237.26,659.22 240.88,659.68 244.5,660.12 248.12,660.55 251.74,660.96 255.35,661.35 258.97,661.73 262.59,662.08 266.21,662.41 269.82,662.71 273.44,663 277.06,663.25 280.68,663.48 284.29,663.68 287.91,663.85 291.53,663.99 295.15,664.09 298.76,664.17 302.38,664.22 306,664.24 309.62,664.22 313.24,664.17 316.85,664.09 320.47,663.99 324.09,663.85 327.71,663.68 331.32,663.48 334.94,663.25 338.56,663 342.18,662.71 345.79,662.41 349.41,662.08 353.03,661.73 356.65,661.35 360.26,660.96 363.88,660.55 367.5,660.12 371.12,659.68 374.74,659.22 378.35,658.76 381.97,658.28 385.59,657.8 389.21,657.31 392.82,656.81 396.44,656.31 400.06,655.81 403.68,655.31 407.29,654.81 410.91,654.32 414.53,653.83 418.15,653.34 421.76,652.87 425.38,652.4 429,651.94 432.62,651.49 436.24,651.05 439.85,650.62 443.47,650.21 447.09,649.81 450.71,649.42 454.32,649.05 457.94,648.69 461.56,648.35 465.18,648.02 468.79,647.71 472.41,647.41 476.03,647.13 479.65,646.87 483.26,646.62 486.88,646.38 490.5,646.16 494.12,645.95 497.74,645.76 501.35,645.58 504.97,645.41 508.59,645.26 512.21,645.12 515.82,644.99 519.44,644.87 523.06,644.76 526.68,644.66 530.29,644.57 533.91,644.49 537.53,644.42 541.15,644.36 544.76,644.3 548.38,644.25 552,644.2" fill="none" stroke="#96beed" stroke-width="3.8" stroke-dasharray="7 7"/>
+  <path d="M348 715L380 715" fill="none" stroke="#96beed" stroke-width="3.5" stroke-dasharray="7 7"/>
+  <text x="390" y="722" class="small" text-anchor="start">80% of lifetime</text>
+  <rect x="599" y="540" width="569" height="221" rx="14" fill="#17232f" stroke="#3b5062"/>
+  <text x="623" y="581" class="head" text-anchor="start">Loose rocks and ejecta</text>
+  <use xlink:href="#boulder" transform="translate(661 628) rotate(0) scale(1.26)"/>
+  <path d="M626 637L707 637" fill="none" stroke="#bdcbd5" stroke-width="2"/>
+  <use xlink:href="#boulder" transform="translate(666 714) rotate(0) scale(2.38)"/>
+  <path d="M623 715H741V747H623Z" fill="#17232f" stroke="none" stroke-width="0"/>
+  <path d="M625 715L729 715" fill="none" stroke="#bdcbd5" stroke-width="2"/>
+  <text x="745" y="632" class="strong" text-anchor="start">Under 25 cm  ·  movable</text>
+  <text x="745" y="665" class="hint" text-anchor="start">Active near the rover</text>
+  <text x="745" y="707" class="strong" text-anchor="start">25 cm and up  ·  fixed</text>
+  <text x="745" y="739" class="hint" text-anchor="start">Partly buried in the surface</text>
+  <path d="M32 782L1168 782" fill="none" stroke="#3b5062" stroke-width="1.5"/>
+  <circle cx="40" cy="816" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="55" y="823" class="body default" text-anchor="start">Seed 42</text>
+  <circle cx="192" cy="816" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
+  <text x="207" y="823" class="body default" text-anchor="start">2.4 m clear radius</text>
+  <text x="1166" y="822" class="hint" text-anchor="end">More ejecta cluster around younger crater rims.</text>
+</svg>

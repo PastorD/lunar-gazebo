@@ -1,5 +1,7 @@
 # Wheel–regolith interaction
 
+[![Rigid mesh contact, Bekker–Wong arc integration and SCM soil cells. Bars compare eastward progress after 18 seconds in the archived Mons Mouton runs.](images/module-soil.svg)](images/module-soil.svg)
+
 Choose `rigid` for sensor and navigation work, `bekker-wong` for large slip or slope sweeps and `scm` for repeated passes over the same soil. The more expensive modes add physical effects. Their predictive accuracy still depends on soil measurements and wheel geometry.
 
 | Mode | Wheel–regolith contact | Soil state left behind | Important limits |

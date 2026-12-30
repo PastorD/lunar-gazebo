@@ -4,6 +4,8 @@ Use `hapke` for polar illumination experiments, `shkuratov` for a faster approxi
 
 ## Choosing a model
 
+[![Incidence, emission and phase at a surface hit. Six models predict different radiance factors at the same viewing geometry. The CPU traces rays and either the CPU or OpenGL shades them.](images/module-photometry.svg)](images/module-photometry.svg)
+
 | Model | I/F at 30° incidence | I/F at 89° incidence | Features and limits |
 |---|---:|---:|---|
 | `lambert` | 0.10392 | 0.00209 | Diffuse cosine law. No opposition surge or viewing dependence. |

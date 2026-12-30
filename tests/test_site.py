@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -11,15 +12,26 @@ from PIL import Image, ImageStat
 
 from lunar_sim.cli import parser
 from lunar_sim.dem import SITES, fine_site, project
-from lunar_sim.photometry import MODELS
+from lunar_sim.photometry import MODELS, radiance_factor
 from tools.feature import CASES
 from tools.site import GUIDES, build
+
+MODULES = {
+    "dem": ("terrain.html", ("site",)),
+    "terrain": ("terrain.html", ("quality",)),
+    "core": ("start.html", ("cameras",)),
+    "photometry": ("photometry.html", ("model", "backend")),
+    "soil": ("soil.html", ("soil",)),
+    "collector": ("start.html", ()),  # Separate offline CLI
+}
 
 
 class Page(HTMLParser):
     def __init__(self, path):
         super().__init__()
         self.refs = []
+        self.links = set()
+        self.images = set()
         self.ids = set()
         self.feed(path.read_text())
         self.close()
@@ -28,6 +40,10 @@ class Page(HTMLParser):
         for k, v in attrs:
             if k in {"href", "src"}:
                 self.refs.append(v)
+            if tag == "a" and k == "href":
+                self.links.add(v)
+            if tag == "img" and k == "src":
+                self.images.add(v)
             if k == "id":
                 assert v not in self.ids
                 self.ids.add(v)
@@ -50,10 +66,8 @@ def test_field_guide(tmp_path):
             assert dst.resolve().is_relative_to(tmp_path) and dst.is_file(), (path, ref)
             if u.fragment and u.fragment != "top":
                 assert u.fragment in pages[dst.name].ids, (path, ref)
-    diagram = "images/lunar-gazebo.svg"
-    assert diagram in pages["start.html"].refs
     assert "start.html#simulator-overview" in pages["index.html"].refs
-    check_diagram(tmp_path / diagram)
+    check_diagrams(tmp_path, pages)
     records = json.loads((tmp_path / "images/gallery.json").read_text())
     assert {r["site"] for r in records} == set(SITES)
     assert set(records[0]["models"]) == set(MODELS)
@@ -71,33 +85,70 @@ def test_field_guide(tmp_path):
         assert m["max_abs_if"] < 0.00002
 
 
-def check_diagram(path):
-    """Keep the visible options and gold defaults aligned with the live CLI."""
+def read_diagram(path):
+    """Each SVG must also work as a standalone offline download."""
     svg = ET.parse(path).getroot()
-    assert svg.findtext("{*}title") and svg.findtext("{*}desc")
+    assert svg.get("role") == "img" and svg.findtext("{*}title") and svg.findtext("{*}desc")
+    ids = {node.get("id") for node in svg.iter() if node.get("id")}
+    labels = svg.get("aria-labelledby", "").split()
+    assert labels and set(labels) <= ids, path
+    for node in svg.iter():
+        for key, ref in node.attrib.items():
+            if key.rsplit("}", 1)[-1] == "href":
+                assert ref.startswith("#") and ref[1:] in ids, (path, ref)
+    return svg
+
+
+def check_diagrams(root, pages):
+    """Keep both the overview and detailed diagrams aligned with the live CLI."""
+    overview = "images/lunar-gazebo.svg"
+    start = pages["start.html"]
+    assert overview in start.links & start.images
+    svg = read_diagram(root / overview)
     cli = parser()
     defaults = cli.parse_args(["run"])
-    blocks = {
-        "site": "dem", "quality": "terrain", "cameras": "core",
-        "model": "photometry", "backend": "photometry", "soil": "soil",
-    }
+    choices = {arg.dest: arg.choices for arg in cli._actions if arg.choices}
 
     def normalize(value):
         # Human-readable labels include LROC 4 and Lommel–Seeliger.
         return re.sub(r"[^a-z0-9]", "", value.lower())
 
-    choices = {arg.dest: arg.choices for arg in cli._actions if arg.choices}
-    for option, name in blocks.items():
-        block = svg.find(f"./{{*}}g[@id='{name}']")
-        assert block is not None
-        visible = normalize(" ".join(block.itertext()))
-        gold = normalize(" ".join(
-            node.text or "" for node in block.iter()
+    def check_options(path, block, options):
+        labels = block.findall(".//{*}text")
+        visible = normalize(" ".join("".join(node.itertext()) for node in labels))
+        highlighted = [
+            "".join(node.itertext())
+            for label in labels
+            for node in label.iter()
             if "default" in node.get("class", "").split()
-        ))
-        for choice in choices[option]:
-            assert normalize(choice) in visible, (name, choice)
-        assert normalize(getattr(defaults, option)) in gold, option
+        ]
+        gold = normalize(" ".join(highlighted))
+        for option in options:
+            for choice in choices[option]:
+                assert normalize(choice) in visible, (path, choice)
+            assert normalize(getattr(defaults, option)) in gold, (path, option)
+
+    figures = {}
+    for name, (page, options) in MODULES.items():
+        path = f"images/module-{name}.svg"
+        assert path in start.links
+        assert path in pages[page].links & pages[page].images
+        detail = read_diagram(root / path)
+        figures[name] = [node.text for node in detail.findall(".//{*}text")]
+        if options:
+            section = svg.find(f"./{{*}}g[@id='{name}']")
+            assert section is not None
+            check_options(overview, section, options)
+            check_options(path, detail, options)
+
+    # Check the two comparisons against their numerical sources.
+    angle = math.radians(30)
+    for model in MODELS:
+        value = radiance_factor(math.cos(angle), 1.0, angle, model)
+        assert f"{value:.5f}" in figures["photometry"], model
+    traverse = json.loads((root / "results/soil-traverse.json").read_text())
+    for model, run in traverse["models"].items():
+        assert f"{run['east_m'][-1]:.3f} m" in figures["soil"], model
 
 
 def test_offline_export(tmp_path):
@@ -111,8 +162,9 @@ def test_offline_export(tmp_path):
     for suffix, mime in (("png", "png"), ("jpg", "jpeg"), ("svg", "svg+xml")):
         files = list((site / "images").glob("*." + suffix))
         assert files and doc.count("data:image/" + mime + ";base64,") == len(files)
-    assert 'data-asset="images/lunar-gazebo.svg"' in doc
-    assert 'data-file="images/lunar-gazebo.svg"' in doc
+    for name in ["lunar-gazebo", *(f"module-{key}" for key in MODULES)]:
+        assert f'data-asset="images/{name}.svg"' in doc
+        assert f'data-file="images/{name}.svg"' in doc
     assert "data:text/plain;base64," in doc
     assert 'data-feature="rock"' in doc and 'data-feature="crater"' in doc
     assert 'data-asset="images/block-ogre.png"' in doc
