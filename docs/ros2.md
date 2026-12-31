@@ -1,4 +1,109 @@
-# Driving the simulator from ROS 2
+# Using Lunar Gazebo with ROS 2
+
+## Launch your own robot
+
+The `lunar_gazebo` source package installs two launch files and the Jetty soil plugin. It uses uv to run the checked-out simulator. Keep the checkout in place and rerun colcon if you move it. This release requires the [Jetty and uv prerequisites](../README.md) and a sourced ROS environment. For Ubuntu 24.04 with Jazzy and standalone Jetty, run the following from the repository root.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+sudo apt install python3-colcon-common-extensions ros-jazzy-ament-cmake \
+    ros-jazzy-ros2launch ros-jazzy-xacro
+uv sync --locked --python /usr/bin/python3
+project="$PWD"
+mkdir -p "$HOME/lunar_ws"
+cd "$HOME/lunar_ws"
+colcon build --paths "$project" --cmake-args -DCMAKE_BUILD_TYPE=Release -DLUNAR_BUILD_ROS=ON
+source install/setup.bash
+ros2 launch lunar_gazebo simulation.launch.py --show-args
+ros2 launch lunar_gazebo simulation.launch.py robot:="$project/examples/scout.urdf" \
+    quality:=fast site:=mouton soil:=scm photometry:=hapke local_hour:=14
+```
+
+To use your own file, change `robot` to an absolute path and start with `soil:=rigid`. Source any workspace providing your meshes or controllers. The simulator expands Xacro and includes the resulting robot directly in the generated world. A second spawner would duplicate it. Launch your usual controller manager, state publisher and ROS bridges as appropriate for your description. A plain visual model has no drivetrain.
+
+The supplied Xacro adds an optional IMU to the [four-wheel Scout](https://github.com/PastorD/lunar-gazebo/tree/main/examples). From the same sourced shell, try a short run that captures its camera. Replace `$project` with the checkout path in a new shell.
+
+```bash
+ros2 launch lunar_gazebo simulation.launch.py \
+    robot:="$project/examples/scout.urdf.xacro" xacro_args:="use_imu=true" \
+    robot_config:="$project/examples/scout.yaml" soil:=bekker-wong \
+    quality:=fast headless:=true record:=true until:=5 out:="$HOME/scout-test"
+```
+
+Launch passes space-separated `key=value` arguments to Xacro. The standalone CLI takes one `--xacro-arg key:=value` per argument. Use a fresh output directory for each run. ROS launch defaults to a unique directory under `$ROS_HOME/lunar_gazebo` or `~/.ros/lunar_gazebo`. Headless native cameras need EGL. Use `physics_only:=true` for motion alone.
+
+## Robot description and wheel contact
+
+| Setting | Behavior |
+|---|---|
+| `robot` | URDF or Xacro. Empty selects the reference rover. Relative mesh and texture paths resolve from the input file's directory. `package://` uses sourced ament prefixes or a local package manifest. |
+| `spawn_height` | Root height above the center of the spawn pad in metres. The automatic estimate uses the lowest box, cylinder or sphere at zero joint angles plus 1 cm. Specify it for collision meshes and unusual rest poses. |
+| `yaw`, `clear_radius` | Degrees counterclockwise from east and level pad radius in metres. Size the pad for the whole vehicle. |
+| `soil:=rigid` | Default Gazebo contact for any robot, including legs and skids. No wheel map needed. |
+| `soil:=bekker-wong` or `soil:=scm` | Apply lunar wheel forces to selected links. SCM also updates permanent ruts. Wheels retain contact with rocks. Other links keep rigid ground support. |
+| `robot_config` | Optional YAML to specify the tracked link and override wheel detection. Use link names after Xacro expansion. |
+
+For a centered cylinder on a rotating horizontal axle, the loader reads the radius, length and joint axis. Check the generated `robot.urdf` and `forces.csv` before using the results. List wheels explicitly when other rotating cylinders are present. A mesh wheel needs a radius and width. Its link origin must be at the wheel center. Axes are expressed in the wheel link frame. For example, Scout can use the following mapping.
+
+```yaml
+robot:
+  base_link: chassis
+terramechanics:
+  wheel_defaults:
+    radius: 0.21
+    width: 0.14
+    axis: [0, 1, 0]
+  wheels: [wheel_fl, wheel_fr, wheel_rl, wheel_rr]
+```
+
+A list entry can also be a mapping such as `{link: wheel_rr, width: 0.15}`. The command-line soil selection controls the simulation. The simulator writes a copy of the robot description with wheel contact masks and the soil plugin. Keep the source free of preconfigured LunarSoil plugins. Supply your own controller for custom robots. The `--speed` and `--pitch` flags control only the reference rover.
+
+## Cameras, lidar and commands
+
+The native Gazebo sensors keep their own topics. The simulator also discovers `<sensor type="camera">` under `<gazebo reference="link">`. Each photometric view uses the camera's resolution, horizontal field of view and link-relative pose with Gazebo's positive X forward. The ideal pinhole model omits distortion and robot self-occlusion. Use unique sensor names and explicit image topics for recording. Camera names are sanitized for output files. Set `photo_hz:=0` for native sensors alone.
+
+| Scout topic | Data |
+|---|---|
+| `/scout/cmd_vel` | Differential-drive velocity command |
+| `/scout/front/image` | Native RGB camera |
+| `/lunar/bow_camera/image` | Photometric display image |
+| `/lunar/bow_camera/radiance_factor` | Linear I/F |
+| `/scout/imu` | IMU with the Xacro option enabled |
+
+The OS1 aperture correction and terrain lidar recast are specific to the reference rover. Use the native lidar topic for other robots. The `record` option saves the latest camera samples. Use `ros2 bag record` for full streams after bridging.
+
+With a Jetty-compatible `ros_gz_bridge`, bridge Scout's velocity and image topics in a separate terminal. The Jazzy scalar relay below is specific to the six-wheel rover.
+
+```bash
+ros2 run ros_gz_bridge parameter_bridge \
+  '/scout/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist' \
+  '/scout/front/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+  '/lunar/bow_camera/image@sensor_msgs/msg/Image[gz.msgs.Image'
+```
+
+In a third terminal, drive for five seconds and send an explicit stop.
+
+```bash
+ros2 topic pub -r 10 --times 50 /scout/cmd_vel geometry_msgs/msg/Twist \
+  '{linear: {x: 0.4}, angular: {z: 0.08}}'
+ros2 topic pub --once /scout/cmd_vel geometry_msgs/msg/Twist '{}'
+```
+
+## Spawn from an existing launch stack
+
+```bash
+ros2 launch lunar_gazebo world.launch.py site:=mouton follow:=scout
+```
+
+Wait for `/world/lunar/create` and spawn the robot into world `lunar` with your own launch stack. For example, with matching `ros_gz_sim` and the Scout path configured in a second terminal, run
+
+```bash
+ros2 run ros_gz_sim create -world lunar -name scout -file "$project/examples/scout.urdf" -z 0.35
+```
+
+Set `follow` to the exact Gazebo model name for rolling terrain and nearby moving rocks. With no target, the window stays fixed. External spawning supplies rigid contact and native sensors. Use `simulation.launch.py` for advanced soil and photometric cameras, which require the robot description at world generation time.
+
+## Six-wheel reference rover
 
 The rover exposes seven scalar controls. One command drives all six wheels, four position targets steer the corners and two move the instrument head. Each ROS command uses `std_msgs/msg/Float64` and maps to `gz.msgs.Double` on a Gazebo Transport topic with the same name.
 

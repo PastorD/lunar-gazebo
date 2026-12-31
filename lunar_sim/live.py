@@ -80,20 +80,32 @@ class Bridge:
         self.publishers = {}
         self.ray = None
         self.failure = None
-        self.aperture = scene.rover.aperture()
-        self.directions = scan_rays(scene.rover.profile).astype("f")
-        if not self.node.subscribe(Pose_V, "/world/lunar/dynamic_pose/info", self.pose):
-            raise RuntimeError("Could not subscribe to Gazebo world poses")
+        self.sim_time = None
+        self.photometric_names = set()
+        self.mount_links = {camera.mount.link for camera in scene.cameras.values()}
+        if scene.base_mount:
+            self.mount_links.add(scene.base_mount.link)
+        self.mount_links.discard(None)
+        if scene.cfg.world_only:
+            from gz.msgs.world_stats_pb2 import WorldStatistics
+
+            if not self.node.subscribe(WorldStatistics, "/world/lunar/stats", self.stats):
+                raise RuntimeError("Could not subscribe to Gazebo world statistics")
+        if scene.tracked_model:
+            if not self.node.subscribe(Pose_V, "/world/lunar/dynamic_pose/info", self.pose):
+                raise RuntimeError("Could not subscribe to Gazebo world poses")
         if scene.cfg.sensors:
-            if photometric:
-                self.ray_cloud = self.node.advertise("/lunar/os1/points", PointCloudPacked)
-            self.cloud = self.node.advertise("/rover/os1/points_masked", PointCloudPacked)
-            self.node.subscribe(LaserScan, "/rover/os1", self.on_scan)
+            if scene.rover is not None:
+                self.aperture = scene.rover.aperture()
+                self.directions = scan_rays(scene.rover.profile).astype("f")
+                if photometric:
+                    self.ray_cloud = self.node.advertise("/lunar/os1/points", PointCloudPacked)
+                self.cloud = self.node.advertise("/rover/os1/points_masked", PointCloudPacked)
+                self.node.subscribe(LaserScan, "/rover/os1", self.on_scan)
             for name in scene.cfg.cameras:
-                if record or timing:
-                    self.node.subscribe(
-                        Image, "/rover/" + name, lambda msg, k=name: self.on_image(k, msg)
-                    )
+                topic = scene.cameras[name].topic if scene.robot else "/rover/" + name
+                if topic and (record or timing):
+                    self.node.subscribe(Image, topic, lambda msg, k=name: self.on_image(k, msg))
                 if photometric:
                     self.publishers[name] = (
                         self.node.advertise("/lunar/" + name + "/radiance_factor", Image),
@@ -108,20 +120,36 @@ class Bridge:
         if self.record:
             self.images[name] = msg
 
+    def stats(self, msg):
+        self.sim_time = msg.sim_time.sec + msg.sim_time.nsec * 1.0e-9
+
     def pose(self, msg):
         if self.timing:
             arrival = time.perf_counter()
-        poses = {p.name: p for p in msg.pose if p.name in ("rover", "head_pitch_link")}
-        if len(poses) == 2:
-            base = matrix(poses["rover"])
+        scene = self.scene
+        poses = {p.name: p for p in msg.pose}
+        if scene.tracked_model not in poses:
+            return
+        base = matrix(poses[scene.tracked_model])
+        if scene.rover is not None:
+            if "head_pitch_link" not in poses:
+                return
             head = base @ matrix(poses["head_pitch_link"])
-            rocks = {p.name: matrix(p) for p in msg.pose if p.name.startswith("loose_")}
-            self.latest = (msg.header, base, head, rocks)
-            stamp = msg.header.stamp
-            t = stamp.sec + stamp.nsec * 1.0e-9
+        else:
+            links = {k: matrix(poses[k]) for k in self.mount_links if k in poses}
+            head = {k: cam.mount.world(base, links) for k, cam in scene.cameras.items()}
+            if scene.base_mount:
+                base = scene.base_mount.world(base, links)
+                if base is None:
+                    return
+        rocks = {k: matrix(p) for k, p in poses.items() if k.startswith("loose_")}
+        self.latest = (msg.header, base, head, rocks)
+        stamp = msg.header.stamp
+        t = stamp.sec + stamp.nsec * 1.0e-9
+        if scene.rover is not None:
             self.history.append((t, head, base, rocks))
-            if self.timing:
-                self.timing.pose(t, arrival, base[:3, 3])
+        if self.timing:
+            self.timing.pose(t, arrival, base[:3, 3])
 
     def on_scan(self, msg):
         with self.span("lidar.mask"):
@@ -200,11 +228,7 @@ class Bridge:
                 flush=True,
             )
 
-    def render(self, ray, header, head, rocks, samples):
-        # Use the same frozen scene and pose for the photometry and geometric lidar.
-        # This worker holds its own reference to the old meshes if the rover rolls.
-        with self.span("photo.rocks"):
-            ray.update_rocks(rocks)
+    def render_os1(self, ray, header, head):
         with self.span("photo.lidar"):
             ranges, xyz = ray.scan(head)
         msg = point_message(xyz, header)
@@ -222,9 +246,22 @@ class Bridge:
                 world_from_head=head,
                 stamp=header.stamp.sec + header.stamp.nsec * 1e-9,
             )
+
+    def render(self, ray, header, head, rocks, samples):
+        # All sensors in an exposure use the same poses and terrain revision.
+        with self.span("photo.rocks"):
+            ray.update_rocks(rocks)
+        if self.scene.rover is not None:
+            self.render_os1(ray, header, head)
         for name, (linear_pub, display_pub) in self.publishers.items():
+            camera = self.scene.cameras.get(name)
+            if camera and head[name] is None:
+                continue
             with self.span("photo.camera." + name):
-                frames, _ = ray.camera(name, head, disc_samples=samples)
+                if camera:
+                    frames, _ = ray.camera(name, world_pose=head[name], disc_samples=samples)
+                else:
+                    frames, _ = ray.camera(name, head, disc_samples=samples)
             value = frames[self.scene.cfg.model]
             with self.span("photo.publish"):
                 gray = display(value)
@@ -240,13 +277,15 @@ class Bridge:
                         data=im.tobytes(),
                     )
                     msg.header.stamp.CopyFrom(header.stamp)
-                    msg.header.data.add(key="frame_id", value=[name + "_optical_frame"])
+                    frame = camera.frame if camera else name + "_optical_frame"
+                    msg.header.data.add(key="frame_id", value=[frame])
                     pub.publish(msg)
             if self.timing:
                 self.timing.event("photo." + name)
             if self.record:
                 Bitmap.fromarray(gray).save(self.scene.cfg.out / f"{name}_live.png")
                 np.save(self.scene.cfg.out / f"{name}_if.npy", value)
+                self.photometric_names.add(name)
         self.last_photo_s = header.stamp.sec + header.stamp.nsec * 1e-9
         self.captures += 1
 
@@ -260,13 +299,18 @@ class Bridge:
             images={},
         )
         for name, msg in self.images.copy().items():
-            data = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, 3)
+            data = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, -1)
+            if data.shape[2] not in (1, 3, 4):
+                raise ValueError(f"Unsupported recording pixel format for {name}")
+            nonzero = int(np.count_nonzero(data.max(axis=2)))
+            if data.shape[2] == 1:
+                data = data[:, :, 0]
             Bitmap.fromarray(data).save(out / f"{name}_ogre.png")
             results["images"][name] = dict(
                 width=msg.width,
                 height=msg.height,
                 stamp_s=msg.header.stamp.sec + msg.header.stamp.nsec * 1e-9,
-                nonzero_pixels=int(np.count_nonzero(data.max(axis=2))),
+                nonzero_pixels=nonzero,
             )
         if self.scan is not None and self.history:
             r, xyz, t, surface = self.scan
@@ -307,7 +351,7 @@ class Bridge:
             if self.failure:
                 raise self.failure
             if (timeout and time.monotonic() - start > timeout) or (
-                self.latest is None and time.monotonic() - start > 90
+                self.latest is None and self.sim_time is None and time.monotonic() - start > 90
             ):
                 raise TimeoutError(
                     "Gazebo live timeout. Check the server log and transport partition"
@@ -316,6 +360,10 @@ class Bridge:
                 self.request("control", WorldControl(pause=True))
                 if rendering is not None:
                     rendering.result()
+                return
+            if self.sim_time is not None and until and self.sim_time >= until:
+                if self.scene.tracked_model and self.latest is None:
+                    raise RuntimeError(f"No poses received for {self.scene.tracked_model!r}")
                 return
             if self.latest is None:
                 time.sleep(0.02)
@@ -362,10 +410,11 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
     if timing:
         env["LUNAR_BENCHMARK_DIR"] = str(timing.directory.resolve())
     plugins = [
-        Path("build/soil").resolve(),
         *map(Path, filter(None, env.get("GZ_SIM_SYSTEM_PLUGIN_PATH", "").split(":"))),
+        Path("build/soil").resolve(),
     ]
-    if not any((d / "libLunarSoil.so").is_file() for d in plugins):
+    needs_plugin = scene.rover is not None or scene.cfg.soil != "rigid" or timing
+    if needs_plugin and not any((d / "libLunarSoil.so").is_file() for d in plugins):
         raise FileNotFoundError(
             "Build libLunarSoil.so with CMake or set GZ_SIM_SYSTEM_PLUGIN_PATH."
         )
@@ -407,7 +456,17 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
             if record or not timing:
                 results = bridge.save()
                 print(json.dumps(results))
-    if record and scene.cfg.sensors:
+    if record and scene.robot:
+        for name, camera in scene.cameras.items():
+            if camera.topic and name not in results["images"]:
+                raise RuntimeError(
+                    f"No Gazebo image on {camera.topic}. Check the topic and --until"
+                )
+            if rate and name not in bridge.photometric_names:
+                raise RuntimeError(f"Missing photometric camera pose for {name}")
+            if not rate and not camera.topic:
+                raise RuntimeError(f"Set <topic> on {name} to record native images")
+    elif record and scene.cfg.sensors:
         if not all(name in results["images"] for name in scene.cfg.cameras) or not results.get(
             "valid"
         ):

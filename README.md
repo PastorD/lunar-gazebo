@@ -7,7 +7,7 @@
 [![Gazebo Jetty](https://img.shields.io/badge/Gazebo-Jetty-f58113)](https://gazebosim.org/docs/jetty/)
 [![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-22314e)](docs/ros2.md)
 
-Explore the lunar south pole in **Gazebo Jetty** with a built-in six-wheel rocker–bogie rover, four cameras and an OS1 lidar. Set the site, season and local hour. The simulator uses [NASA PGDA Product 104](https://pgda.gsfc.nasa.gov/products/104) for local relief where available and the 80 m LOLA grid for regional ridges. It streams finer terrain as the rover moves and generates its rover, sensor mounts, rock meshes and PBR materials locally.
+Explore the lunar south pole in **Gazebo Jetty** with [your own URDF or Xacro](#bring-your-own-robot) or the built-in six-wheel rover, four cameras and an OS1 lidar. Set the site, season and local hour. The simulator uses [NASA PGDA Product 104](https://pgda.gsfc.nasa.gov/products/104) for local relief where available and the 80 m LOLA grid for regional ridges. It streams finer terrain as the rover moves and generates its rover, sensor mounts, rock meshes and PBR materials locally.
 
 ![Simulated left camera at Mons Mouton](docs/images/mouton-hapke.png)
 
@@ -45,11 +45,11 @@ Gold dots mark the defaults for `lunar run`. Select the diagram to see it at ful
 
 [Compare three 18-second drives at Mons Mouton](https://pastord.github.io/lunar-gazebo/soil.html#mons-mouton-traverse). Explore eastward progress, lateral drift, wheel loads and permanent rut depths, or [download the Gazebo logs](docs/results/soil-traverse.zip).
 
-The Gazebo viewport and native cameras use **OGRE 2 PBR**. The photometric cameras use Embree for CPU ray tracing at the simulated head pose. Choose the reflectance law with `--model` and CPU or GPU shading with `--backend`. Linear I/F, display images and a matching geometric OS1 cloud are available over Gazebo Transport. No ROS installation is required.
+The Gazebo viewport and native cameras use **OGRE 2 PBR**. The photometric cameras use Embree for CPU ray tracing at each simulated camera pose. Choose the reflectance law with `--model` and CPU or GPU shading with `--backend`. Linear I/F, display images and a matching geometric OS1 cloud are available over Gazebo Transport. No ROS installation is required.
 
 ## Install on Ubuntu 24.04 x86-64
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). For a reproducible installation, clone the release with `git clone --branch v0.1.0 https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). For a reproducible installation, clone the release with `git clone --branch v0.2.0 https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
 
 ```bash
 sudo apt update
@@ -65,6 +65,33 @@ uv run --locked python -m pytest -q
 ```
 
 For terrain snapshots alone use `uv sync --locked` and skip the Gazebo and CMake steps. Native sensors need EGL for headless rendering. The default NumPy photometry backend works without an OpenGL context. The shader tests require OpenGL 4.3 through EGL, available through a compatible physical GPU or software Mesa.
+
+## Bring your own robot
+
+Use a **simulation-ready URDF or Xacro** with inertias, collision geometry and any Gazebo sensors and controllers your robot needs. The simulator preserves those plugins and computes the starting height from primitive collisions. Mesh collisions require an explicit root height, for example `--spawn-height 0.42`. Use a trusted description because Xacro and Gazebo plugins can execute code.
+
+```bash
+uv run --locked lunar run --robot examples/scout.urdf --quality fast --soil scm \
+  --site mouton --out output/scout
+```
+
+In another terminal, send a velocity to the example's four-wheel differential drive, then stop it.
+
+```bash
+gz topic -t /scout/cmd_vel -m gz.msgs.Twist -p 'linear: {x: 0.4} angular: {z: 0.08}'
+gz topic -t /scout/cmd_vel -m gz.msgs.Twist -p 'linear: {x: 0}'
+```
+
+With the [ROS 2 launch package built and sourced](docs/ros2.md#launch-your-own-robot), the equivalent entry point is
+
+```bash
+ros2 launch lunar_gazebo simulation.launch.py robot:="$PWD/examples/scout.urdf" \
+  site:=mouton soil:=scm quality:=fast photometry:=hapke local_hour:=14
+```
+
+For an existing robot launch stack, use `ros2 launch lunar_gazebo world.launch.py follow:=scout` or `uv run --locked lunar run --world-only --follow scout`, then spawn your model in world `lunar`. Without a follow target the terrain stays centered at the origin. World-only mode uses rigid ground. See the [integration guide](docs/ros2.md#robot-description-and-wheel-contact) for Xacro arguments, wheel overrides, camera outputs and ROS commands.
+
+Omit `--robot` and `--world-only` for the six-wheel reference rover. The snapshot, benchmark, offline collection and rover-specific examples below use its camera, OS1 and drivetrain layout.
 
 ## Collect random trajectories and ROS 2 bags
 

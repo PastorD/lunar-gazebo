@@ -18,8 +18,9 @@ def unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1.0e-20)
 
 
-def camera_rays(width, fov, offset=(0.0, 0.0)):
-    height = round(width * 9 / 16)
+def camera_rays(width, fov, offset=(0.0, 0.0), *, height=None):
+    if height is None:
+        height = round(width * 9 / 16)
     y, x = np.mgrid[:height, :width]
     f = width * 0.5 / np.tan(0.5 * fov)
     return unit(
@@ -92,11 +93,14 @@ def _query(scene, origins, directions):
 def _blocked(scene, origins, light):
     """Any blocker suffices. Embree returns -1 for an unobstructed ray."""
     directions = np.broadcast_to(light, origins.shape)
-    return scene.run(
-        np.ascontiguousarray(origins, dtype="f"),
-        np.ascontiguousarray(directions, dtype="f"),
-        query="OCCLUDED",
-    ) >= 0
+    return (
+        scene.run(
+            np.ascontiguousarray(origins, dtype="f"),
+            np.ascontiguousarray(directions, dtype="f"),
+            query="OCCLUDED",
+        )
+        >= 0
+    )
 
 
 def _shadow_origins(mesh, tri, weights, face):
@@ -361,16 +365,24 @@ class RaySensors:
                 start = self.timing.lap("photo.shadows", start)
         return good, distance, radiance
 
-    def camera(self, name, head=None, *, models=None, disc_samples=None):
+    def camera(self, name, head=None, *, world_pose=None, models=None, disc_samples=None):
         if disc_samples is None:
             disc_samples = self.scene.cfg.disc_samples
         if disc_samples < 1:
             raise ValueError("provide at least one disk sample")
         cfg = self.scene.cfg
         models = models or (cfg.model,)
-        pose = self.pose(name, head)
-        fov = float(self.rover.sensors[name].findtext("camera/horizontal_fov"))
-        grid = camera_rays(cfg.width, fov)
+        if self.rover is None:
+            camera = self.scene.cameras[name]
+            if world_pose is None:
+                raise ValueError(f"Supply world_pose for custom camera {name}")
+            pose = world_pose
+            width, height, fov = camera.width, camera.height, camera.fov
+        else:
+            pose = self.pose(name, head)
+            fov = float(self.rover.sensors[name].findtext("camera/horizontal_fov"))
+            width, height = cfg.width, None
+        grid = camera_rays(width, fov, height=height)
         primary = grid.reshape(-1, 3) @ pose[:3, :3].T
         frames = {m: np.zeros(len(primary), "f") for m in models}
         ranges = np.full(len(primary), np.nan, "f")
@@ -386,13 +398,11 @@ class RaySensors:
             rays = (
                 primary
                 if center
-                else camera_rays(cfg.width, fov, offset).reshape(-1, 3) @ pose[:3, :3].T
+                else camera_rays(width, fov, offset, height=height).reshape(-1, 3) @ pose[:3, :3].T
             )
             for a in range(0, len(rays), 131072):
                 sl = slice(a, a + 131072)
-                valid, d, values = self._samples(
-                    pose[:3, 3], rays[sl], cfg.width, models, disc_samples
-                )
+                valid, d, values = self._samples(pose[:3, 3], rays[sl], width, models, disc_samples)
                 if center:
                     ranges[sl] = d
                 for m in models:

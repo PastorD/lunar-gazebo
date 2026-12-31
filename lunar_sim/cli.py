@@ -21,7 +21,11 @@ def add_world_options(p):
     location.add_argument(
         "--location", nargs=2, type=float, metavar=("LAT", "LON"), help="degrees, east positive"
     )
-    p.add_argument("--regional-only", action="store_true", help="use the regional 80 m grid only, skipping PGDA 104")
+    p.add_argument(
+        "--regional-only",
+        action="store_true",
+        help="use the regional 80 m grid only, skipping PGDA 104",
+    )
     p.add_argument("--radius-km", type=float, default=80.0, help="regional terrain radius, 1–150")
     p.add_argument("--seed", type=int, default=42, help="procedural random seed")
     p.add_argument(
@@ -83,6 +87,15 @@ def parser():
     p.add_argument("--version", action="version", version=f"lunar-gazebo {__version__}")
     p.add_argument("action", choices=["build", "run", "snapshot"])
     add_world_options(p)
+    vehicle = p.add_mutually_exclusive_group()
+    vehicle.add_argument("--robot", type=Path, help="simulation-ready URDF or Xacro")
+    vehicle.add_argument("--world-only", action="store_true", help="omit the built-in rover")
+    p.add_argument(
+        "--follow", help="roll terrain around an externally spawned model in --world-only"
+    )
+    p.add_argument("--robot-config", type=Path, help="optional YAML for a custom robot")
+    p.add_argument("--xacro-arg", action="append", default=[], metavar="KEY:=VALUE")
+    p.add_argument("--spawn-height", type=float, help="URDF root height above terrain in metres")
     p.add_argument("--compare", action="store_true", help="output every model in a single snapshot")
     p.add_argument(
         "--physics-only", action="store_true", help="disable all optical and lidar sensors"
@@ -138,6 +151,12 @@ def world_config(a, *, sensors, live):
         sensors=sensors,
         fine=not a.regional_only,
         stream_rocks=live,
+        robot=getattr(a, "robot", None),
+        robot_config=getattr(a, "robot_config", None),
+        world_only=getattr(a, "world_only", False),
+        follow=getattr(a, "follow", None),
+        spawn_height=getattr(a, "spawn_height", None),
+        xacro_args=tuple(getattr(a, "xacro_arg", ())),
     )
 
 
@@ -151,9 +170,24 @@ def main():
     controls = (a.clear_radius, a.until, a.timeout, a.photo_hz)
     if a.disc_samples < 1 or not all(isfinite(x) and x >= 0 for x in controls):
         p.error("invalid sample count, spawn radius, rate or duration")
-    cfg = world_config(a, sensors=not a.physics_only, live=a.action == "run")
+    if a.action == "snapshot" and (a.world_only or a.robot):
+        p.error("snapshot uses the built-in rover. Use run --record for a custom camera")
+    if a.follow and (not a.world_only or a.action != "run"):
+        p.error("--follow requires run --world-only")
+    if a.world_only and a.record:
+        p.error("--record requires a robot")
+    if not a.robot and (a.robot_config or a.xacro_arg or a.spawn_height is not None):
+        p.error("--robot-config, --xacro-arg and --spawn-height require --robot")
+    if (a.world_only or a.robot) and (a.pitch or a.speed):
+        p.error("--pitch and --speed drive the built-in rover. Use your robot's own controller")
+    try:
+        cfg = world_config(a, sensors=not a.physics_only, live=a.action == "run")
+        s = Scene(cfg)
+    except (ValueError, FileNotFoundError) as exc:
+        p.error(str(exc))
+    if a.robot and a.record and not s.cameras:
+        p.error("No supported cameras for --record. Record native sensor topics with ros2 bag")
     lat, lon = cfg.lat, cfg.lon
-    s = Scene(cfg)
     print(
         f"Site ({lat}, {lon}), datum {s.dem.datum:.3f} m, Sun azimuth {s.sun.azimuth_deg:.2f}°, "
         f"elevation {s.sun.elevation_deg:.2f}°",

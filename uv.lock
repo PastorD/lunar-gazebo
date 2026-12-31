@@ -452,7 +452,7 @@ wheels = [
 
 [[package]]
 name = "lunar-gazebo"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 default-groups = ["docs", "test"]
 dependencies = [
@@ -462,6 +462,7 @@ dependencies = [
     { name = "numpy", version = "2.6.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pillow" },
     { name = "protobuf" },
+    { name = "pyyaml" },
     { name = "rosbags" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -475,7 +476,6 @@ docs = [
 test = [
     { name = "coverage" },
     { name = "pytest" },
-    { name = "pyyaml" },
 ]
 
 [package.metadata]
@@ -485,6 +485,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26" },
     { name = "pillow", specifier = ">=10" },
     { name = "protobuf", specifier = ">=4.21,<6" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "rosbags", specifier = ">=0.11.11,<0.12" },
     { name = "scipy", specifier = ">=1.11" },
 ]
@@ -497,7 +498,6 @@ docs = [
 test = [
     { name = "coverage", specifier = ">=7.6" },
     { name = "pytest", specifier = ">=8" },
-    { name = "pyyaml", specifier = ">=6" },
 ]
 
 [[package]]

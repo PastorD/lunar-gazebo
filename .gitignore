@@ -11,3 +11,5 @@ output/
 *.so
 *.log
 .ruff_cache/
+install/
+log/

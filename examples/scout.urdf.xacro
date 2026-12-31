@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<robot name="scout" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="use_imu" default="false"/>
+  <xacro:include filename="scout.urdf"/>
+  <xacro:if value="$(arg use_imu)">
+    <gazebo reference="chassis">
+      <sensor name="navigation_imu" type="imu">
+        <topic>/scout/imu</topic>
+        <always_on>true</always_on>
+        <update_rate>100</update_rate>
+      </sensor>
+    </gazebo>
+  </xacro:if>
+</robot>

@@ -5,3 +5,6 @@ recursive-include ros2 *.py *.yaml
 recursive-include soil CMakeLists.txt *.cc *.hh *.py
 recursive-include tools *.py
 recursive-include web *.css *.html *.js
+include package.xml
+recursive-include launch *.py
+recursive-include examples *.yaml *.urdf *.xacro

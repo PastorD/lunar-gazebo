@@ -22,7 +22,7 @@ GUIDES = {
     "soil": ("Terramechanics", "Compare three Mons Mouton drives, wheel loads and SCM ruts."),
     "terrain": ("DEM & terrain", "Trace elevation sampling, crater erosion and rock generation."),
     "lab": ("Craters & rocks", "Erode a crater, fracture a rock and compare the camera views."),
-    "ros2": ("ROS 2", "Drive six wheels, steer and read sensor topics."),
+    "ros2": ("ROS 2", "Launch a URDF or Xacro, drive and read sensor topics."),
     "validation": ("Validation", "Reproduce camera, lidar and mobility measurements."),
     "comparison": ("Simulator review", "Compare the methods and licenses of eight projects."),
 }

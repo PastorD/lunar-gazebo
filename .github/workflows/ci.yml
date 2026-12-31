@@ -101,7 +101,8 @@ jobs:
           curl -fsSL --retry 4 https://packages.osrfoundation.org/gazebo.gpg -o /usr/share/keyrings/osrf.gpg
           echo 'deb [signed-by=/usr/share/keyrings/osrf.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable noble main' > /etc/apt/sources.list.d/gazebo.list
           apt-get update
-          apt-get install -y gz-jetty libgl1-mesa-dri libegl-mesa0
+          apt-get install -y gz-jetty libgl1-mesa-dri libegl-mesa0 \
+            python3-colcon-common-extensions ros-jazzy-ament-cmake ros-jazzy-xacro ros-jazzy-ros2launch
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
@@ -121,7 +122,25 @@ jobs:
       - name: Fetch and verify DEMs, build a world and test all camera models
         run: |
           uv run --locked python -m tools.ci_smoke dem
-          uv run --locked python -m pytest -v tests/test_dem.py tests/test_sensors.py
+          uv run --locked python -m pytest -v tests/test_dem.py tests/test_sensors.py tests/test_robot.py tests/test_custom_world.py
+      - name: Drive a four-wheel URDF across a rolling boundary and measure SCM support
+        run: uv run --locked python -m tools.ci_robot
+      - name: Launch a bare world and a Xacro with a camera from a separate ROS 2 workspace
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          project="$PWD"
+          mkdir -p "$RUNNER_TEMP/lunar_ws"
+          cd "$RUNNER_TEMP/lunar_ws"
+          colcon build --paths "$project" --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLUNAR_BUILD_ROS=ON
+          source install/setup.bash
+          args=(headless:=true quality:=fast cache:="$LUNAR_DEM_CACHE" timeout:=150)
+          ros2 launch lunar_gazebo world.launch.py "${args[@]}" physics_only:=true until:=1 \
+            out:="$project/output/ci/bare"
+          ros2 launch lunar_gazebo simulation.launch.py "${args[@]}" until:=3 record:=true \
+            robot:="$project/examples/scout.urdf.xacro" xacro_args:=use_imu=true \
+            robot_config:="$project/examples/scout.yaml" soil:=bekker-wong out:="$project/output/ci/xacro"
+          cd "$project"
+          uv run --locked python -c "from tools.ci_robot import verify_launch; verify_launch()"
       - name: Compare all contact modes on the same 18 s rolling terrain traverse
         run: uv run --locked python -m tools.ci_smoke drive
       - name: Test four native cameras, compute images and OS1 recast
@@ -144,6 +163,7 @@ jobs:
             output/ci/*/rocker.csv
             output/ci/sensors/*_live.png
             output/ci/sensors/*_ogre.png
+            output/ci/xacro/*.png
             output/ci/tracks/*-before.png
             output/ci/tracks/*-after.png
             build/Testing/Temporary/LastTest.log

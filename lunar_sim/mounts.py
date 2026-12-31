@@ -1,0 +1,87 @@
+"""Resolve URDF mounts against Gazebo model-relative link poses after fixed-joint reduction."""
+
+import re
+import warnings
+from dataclasses import dataclass
+
+import numpy as np
+
+from .rover import transform
+
+
+@dataclass
+class Mount:
+    link: str | None
+    offset: np.ndarray
+
+    def world(self, model, links):
+        if self.link is None:
+            return model @ self.offset
+        if self.link in links:
+            return model @ links[self.link] @ self.offset
+        return None
+
+
+def mount_for(robot, name):
+    """Use the nearest moving ancestor. Fixed descendants can disappear in URDF conversion."""
+    if name not in robot.frames:
+        raise ValueError(f"Unknown URDF mount link {name}")
+    parents = {j.find("child").get("link"): j for j in robot.root.findall("joint")}
+    ancestor = name
+    while ancestor in parents:
+        joint = parents[ancestor]
+        if joint.get("type") != "fixed":
+            return Mount(ancestor, np.linalg.inv(robot.frames[ancestor]) @ robot.frames[name])
+        ancestor = joint.find("parent").get("link")
+    return Mount(None, robot.frames[name].copy())
+
+
+@dataclass
+class Camera:
+    mount: Mount
+    width: int
+    height: int
+    fov: float
+    frame: str
+    topic: str | None
+
+
+def _camera(robot, link, sensor):
+    mount = mount_for(robot, link)
+    pose = sensor.find("pose")
+    if pose is not None:
+        if pose.get("relative_to") or pose.get("rotation_format", "euler_rpy") != "euler_rpy":
+            raise ValueError("use a link-relative xyz rpy camera pose")
+        coords = np.array((pose.text or "").split(), dtype=float)
+        if coords.shape != (6,) or not np.isfinite(coords).all():
+            raise ValueError("invalid xyz rpy camera pose")
+        if pose.get("degrees", "false").lower() in ("true", "1"):
+            coords[3:] = np.radians(coords[3:])
+        mount.offset = mount.offset @ transform(coords[:3], coords[3:])
+    width = int(sensor.findtext("camera/image/width", "320"))
+    height = int(sensor.findtext("camera/image/height", "240"))
+    fov = float(sensor.findtext("camera/horizontal_fov", "1.047"))
+    if not (0 < fov < np.pi and width > 0 and height > 0):
+        raise ValueError("invalid pinhole resolution or field of view")
+    frame = sensor.findtext("frame_id") or sensor.findtext("gz_frame_id") or link
+    return Camera(mount, width, height, fov, frame, sensor.findtext("topic"))
+
+
+def cameras_for(robot):
+    """Supplement native cameras with ideal pinhole views. Leave other Gazebo sensors intact."""
+    result = {}
+    for extension in robot.root.findall("gazebo[@reference]"):
+        link = extension.get("reference")
+        for sensor in extension.findall("sensor[@type='camera']"):
+            name = sensor.get("name", "")
+            # Keys also form topic components and recording filenames.
+            key = re.sub(r"[^a-zA-Z0-9_-]", "_", name)
+            if key in result:
+                key = re.sub(r"[^a-zA-Z0-9_-]", "_", f"{link}_{name}")
+            try:
+                if not key or key in result:
+                    raise ValueError("use unique sensor names")
+                result[key] = _camera(robot, link, sensor)
+            except ValueError as exc:
+                warnings.warn(f"Native camera only for {name!r}: {exc}", stacklevel=2)
+    return result

@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>lunar_gazebo</name>
+  <version>0.2.0</version>
+  <description>Lunar terrain, wheel–soil interaction and sensor simulation for Gazebo Jetty.</description>
+  <maintainer email="danpasmor@gmail.com">Daniel Pastor</maintainer>
+  <license>Apache-2.0</license>
+  <url type="repository">https://github.com/PastorD/lunar-gazebo</url>
+  <url type="website">https://pastord.github.io/lunar-gazebo/</url>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,9 @@
+# Optional mapping for --robot-config. The same geometry can be inferred from scout.urdf.
+robot:
+  base_link: chassis
+terramechanics:
+  wheel_defaults:
+    radius: 0.21
+    width: 0.14
+    axis: [0, 1, 0]
+  wheels: [wheel_fl, wheel_fr, wheel_rl, wheel_rr]

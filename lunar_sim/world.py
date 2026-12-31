@@ -10,6 +10,8 @@ from scipy.spatial.transform import Rotation
 
 from .dem import SITES, PolarDEM
 from .materials import write_materials
+from .mounts import cameras_for, mount_for
+from .robot import load_robot
 from .rover import CAMERAS, Rover
 from .sun import solar_visibility, sun_position
 from .terrain import (
@@ -54,8 +56,20 @@ class Config:
     fine: bool = True
     stream_rocks: bool = False
     rock_shadows: str = "facet"
+    robot: Path | None = None
+    robot_config: Path | None = None
+    xacro_args: tuple[str, ...] = ()
+    spawn_height: float | None = None
+    world_only: bool = False
+    follow: str | None = None
 
     def __post_init__(self):
+        if self.world_only and (self.robot or self.soil != "rigid"):
+            raise ValueError(
+                "Use --robot for deformable wheel contact. --world-only uses rigid soil"
+            )
+        if self.spawn_height is not None and not np.isfinite(self.spawn_height):
+            raise ValueError("--spawn-height must be finite")
         if not (1 <= self.radius_km <= 150 and 64 <= self.width <= 2048 and abs(self.speed) <= 1):
             raise ValueError("use a 1–150 km radius, 64–2048 pixels and ±1 m/s or less")
         if self.rock_shadows not in ROCK_SHADOWS:
@@ -206,7 +220,38 @@ def loose_model(name, body, out):
 class Scene:
     def __init__(self, cfg, *, dem=None):
         self.cfg = cfg
-        self.rover = Rover()
+        self.robot = None
+        self.rover = None
+        self.cameras = {}
+        self.base_mount = None
+        self.tracked_model = cfg.follow
+        height = 0.0
+        if cfg.robot:
+            self.robot = load_robot(
+                cfg.robot,
+                soil=cfg.soil,
+                config=cfg.robot_config,
+                xacro_args=cfg.xacro_args,
+                sensors=cfg.sensors,
+            )
+            self.tracked_model = self.robot.name
+            if self.robot.base_link:
+                self.base_mount = mount_for(self.robot, self.robot.base_link)
+            self.cameras = cameras_for(self.robot)
+            cfg.cameras = tuple(self.cameras)
+            height = cfg.spawn_height
+            if height is None:
+                if self.robot.clearance is None:
+                    raise ValueError(
+                        "Set --spawn-height for a robot with mesh or missing collisions"
+                    )
+                height = self.robot.clearance + 0.01
+        elif cfg.world_only:
+            cfg.cameras = ()
+        else:
+            self.rover = Rover()
+            self.tracked_model = "rover"
+            height = 0.91
         self.sun = sun_position(cfg.lat, cfg.lon, cfg.hour, cfg.season)
         self.dem = dem if dem is not None else PolarDEM(cfg.lat, cfg.lon, cfg.cache, cfg.fine)
         self.terrain = Terrain(self.dem, seed=cfg.seed, clear_radius=cfg.clear_radius)
@@ -225,7 +270,7 @@ class Scene:
         self._rock_memory = {}
         self._revision = 0
         self.far_name = None
-        self.spawn_z = float(self.terrain.height(0.0, 0.0)) + 0.91
+        self.spawn_z = float(self.terrain.height(0.0, 0.0)) + height
         self.cfg.out.mkdir(exist_ok=True, parents=True)
 
     def enable_tracks(self, snapshot=None):
@@ -414,6 +459,8 @@ class Scene:
         self.visibility = float(solar_visibility(self.sun.elevation_deg, elev[0]))
         info = dict(
             config=vars(c),
+            tracked_model=self.tracked_model,
+            spawn_z_m=None if c.world_only else self.spawn_z,
             dem_product=self.dem.product,
             dem_sources=self.dem.sources,
             dem_interpolation="cubic_bspline",
@@ -443,7 +490,9 @@ class Scene:
         tag(physics, "max_step_size", 0.001)
         tag(physics, "real_time_factor", 1.0 if benchmark_rtf is None else benchmark_rtf)
         if benchmark_rtf is not None:
-            ET.SubElement(world, "plugin", filename="libLunarSoil.so", name="lunar::BenchmarkSystem")
+            ET.SubElement(
+                world, "plugin", filename="libLunarSoil.so", name="lunar::BenchmarkSystem"
+            )
         scene = ET.SubElement(world, "scene")
         tag(scene, "ambient", "0 0 0 1")
         tag(scene, "background", "0 0 0 1")
@@ -456,6 +505,10 @@ class Scene:
         ]
         if c.sensors:
             systems.append(("sensors", "Sensors"))
+            if c.world_only or (
+                self.robot and self.robot.root.find("gazebo/sensor[@type='imu']") is not None
+            ):
+                systems.append(("imu", "Imu"))
         for fname, cls in systems:
             plugin = ET.SubElement(
                 world, "plugin", filename=f"gz-sim-{fname}-system", name=f"gz::sim::systems::{cls}"
@@ -470,11 +523,17 @@ class Scene:
         tag(sun, "specular", "1 1 1 1")
         tag(sun, "intensity", 5 * self.visibility)
         world.extend(self.models.values())
-        path = self.rover.write(c.out, c.soil, c.speed, c.cameras, c.width, c.sensors, c.pitch)
-        robot = ET.SubElement(world, "include")
-        tag(robot, "uri", path.as_uri())
-        tag(robot, "name", "rover")
-        tag(robot, "pose", f"0 0 {self.spawn_z} 0 0 {np.radians(c.yaw)}")
+        if not c.world_only:
+            if self.robot:
+                path = self.robot.write(c.out)
+            else:
+                path = self.rover.write(
+                    c.out, c.soil, c.speed, c.cameras, c.width, c.sensors, c.pitch
+                )
+            robot = ET.SubElement(world, "include")
+            tag(robot, "uri", path.as_uri())
+            tag(robot, "name", self.tracked_model)
+            tag(robot, "pose", f"0 0 {self.spawn_z} 0 0 {np.radians(c.yaw)}")
         ET.indent(root)
         file = c.out / "lunar.sdf"
         ET.ElementTree(root).write(file, encoding="utf-8", xml_declaration=True)

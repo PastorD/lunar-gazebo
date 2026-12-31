@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lunar-gazebo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lunar polar terrain, wheel–soil contact and photometric rover sensors for Gazebo Jetty"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,6 +14,7 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "Pillow>=10",
+    "pyyaml>=6",
     "embreex>=2.17",
     "protobuf>=4.21,<6",
     "moderngl>=5.12",
@@ -29,7 +30,6 @@ Issues = "https://github.com/PastorD/lunar-gazebo/issues"
 test = [
     "coverage>=7.6",
     "pytest>=8",
-    "pyyaml>=6",
 ]
 docs = ["markdown>=3.7", "latex2mathml>=3.77"]
 
