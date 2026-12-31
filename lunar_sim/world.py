@@ -248,6 +248,10 @@ class Scene:
                 height = self.robot.clearance + 0.01
         elif cfg.world_only:
             cfg.cameras = ()
+            # With no tracking target there is no moving activation zone. Keep
+            # loose stones dynamic throughout the fixed window for late spawns.
+            if not cfg.follow:
+                cfg.stream_rocks = False
         else:
             self.rover = Rover()
             self.tracked_model = "rover"

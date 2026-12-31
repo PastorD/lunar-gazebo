@@ -67,6 +67,22 @@ def test_wheel_masks_survive_gazebo_conversion(tmp_path):
         assert int(sdf.findtext(mask), 0) == 1
 
 
+def test_suspension_cylinders_are_not_wheels(tmp_path):
+    source = tmp_path / "suspension.urdf"
+    rods = """<link name="beam">
+      <collision><origin xyz="0.2 0 0"/><geometry><cylinder radius=".04" length=".4"/></geometry></collision>
+      <collision><origin xyz="-.2 0 0"/><geometry><cylinder radius=".04" length=".4"/></geometry></collision>
+    </link>
+    <joint name="pivot" type="revolute"><parent link="chassis"/><child link="beam"/>
+      <axis xyz="0 1 0"/><limit lower="-.2" upper=".2" effort="50" velocity="1"/>
+    </joint>"""
+    source.write_text(
+        SCOUT.read_text().replace("</robot>", rods + "</robot>").replace("wheel_", "tire_")
+    )
+    robot = load_robot(source, soil="scm")
+    assert set(robot.wheels) == {"tire_fl", "tire_fr", "tire_rl", "tire_rr"}
+
+
 def test_rotated_fixed_child_and_compound_collision_clearance(tmp_path):
     path = tmp_path / "leg.urdf"
     path.write_text("""<robot name="leg"><link name="body"/>

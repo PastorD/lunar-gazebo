@@ -180,20 +180,31 @@ def _settings(config, soil):
     return robot.get("base_link"), options
 
 
+def _wheel_candidate(link, joint, frame):
+    """Distinguish a rolling cylinder from suspension rods and steering pivots."""
+    if joint.get("type") not in ("continuous", "revolute"):
+        return False
+    axis = _axle(joint)
+    if abs(frame[2, :3] @ axis) >= 0.1:
+        return False
+    # Named wheels can have compound or mesh collisions and need a dimension override.
+    if "wheel" in link.get("name").lower():
+        return True
+    collisions = link.findall("collision")
+    if len(collisions) != 1 or collisions[0].find("geometry/cylinder") is None:
+        return False
+    pose = _origin(collisions[0])
+    return np.allclose(pose[:3, 3], 0) and abs(pose[:3, 2] @ axis) >= 0.999
+
+
 def _wheels(options, links, joints, frames):
     defaults = options.get("wheel_defaults", {})
     entries = options.get("wheels")
     if entries is None:
-        # A horizontal rotating cylinder can roll. Ignore vertical steering axes and fixed links.
         entries = [
             name
             for name, joint in joints.items()
-            if joint.get("type") in ("continuous", "revolute")
-            and abs(frames[name][2, :3] @ _axle(joint)) < 0.1
-            and (
-                links[name].find("collision/geometry/cylinder") is not None
-                or "wheel" in name.lower()
-            )
+            if _wheel_candidate(links[name], joint, frames[name])
         ]
     if not entries:
         raise ValueError(

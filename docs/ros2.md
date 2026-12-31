@@ -101,7 +101,7 @@ Wait for `/world/lunar/create` and spawn the robot into world `lunar` with your 
 ros2 run ros_gz_sim create -world lunar -name scout -file "$project/examples/scout.urdf" -z 0.35
 ```
 
-Set `follow` to the exact Gazebo model name for rolling terrain and nearby moving rocks. With no target, the window stays fixed. External spawning supplies rigid contact and native sensors. Use `simulation.launch.py` for advanced soil and photometric cameras, which require the robot description at world generation time.
+Set `follow` to the exact Gazebo model name for rolling terrain and nearby moving rocks. With no target, the window stays fixed and simulates every loose stone in it, which costs more physics time. External spawning supplies rigid contact and native sensors. Use `simulation.launch.py` for advanced soil and photometric cameras, which require the robot description at world generation time.
 
 ## Six-wheel reference rover
 

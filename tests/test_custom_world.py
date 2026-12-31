@@ -72,7 +72,12 @@ def test_custom_and_empty_modes_do_not_require_demo(tmp_path, monkeypatch):
     scene = Scene(Config(out=tmp_path, robot=SCOUT, spawn_height=0.5), dem=flat)
     assert scene.spawn_z == 0.5 and scene.tracked_model == "scout"
     assert scene.cameras["bow_camera"].frame == "bow_optical_frame"
-    bare = Scene(Config(out=tmp_path, world_only=True, follow="walker"), dem=flat)
+    fixed = Scene(Config(out=tmp_path, world_only=True, stream_rocks=True), dem=flat)
+    assert fixed.tracked_model is None and not fixed.cfg.stream_rocks
+    bare = Scene(
+        Config(out=tmp_path, world_only=True, follow="walker", stream_rocks=True), dem=flat
+    )
+    assert bare.cfg.stream_rocks
     assert bare.tracked_model == "walker" and not bare.cfg.cameras
     assert bare.robot is bare.rover is None
 
