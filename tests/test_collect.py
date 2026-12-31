@@ -51,6 +51,11 @@ def test_collect(tmp_path, monkeypatch):
         collect()
     with pytest.raises(ValueError, match="unchanged"):
         run(replace(cfg, waypoint_seed=3), out, tmp_path, resume=True)
+    # A legacy plan can only be resumed with per-facet rock shadows.
+    del plan["config"]["rock_shadows"]
+    (out / "plan.json").write_text(json.dumps(plan))
+    with pytest.raises(ValueError, match="unchanged"):
+        run(replace(cfg, rock_shadows="ground"), out, tmp_path, resume=True)
     recorded = collect(resume=True)
     assert recorded["recordings"] == 1 and recorded["total_recorded_m"] == pytest.approx(4)
     r = recorded["routes"][0]
@@ -87,6 +92,7 @@ def test_defaults():
         {"motion_hz": 20, "camera_hz": 3},
         {"count": 0},
         {"record": "false"},
+        {"rock_shadows": "invalid"},
     ],
 )
 def test_bad_input(override):

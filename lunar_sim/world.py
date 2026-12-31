@@ -25,6 +25,8 @@ from .terrain import (
 )
 from .tracks import Tracks
 
+ROCK_SHADOWS = ("facet", "ground")
+
 
 @dataclass
 class Config:
@@ -51,10 +53,13 @@ class Config:
     sensors: bool = True
     fine: bool = True
     stream_rocks: bool = False
+    rock_shadows: str = "facet"
 
     def __post_init__(self):
         if not (1 <= self.radius_km <= 150 and 64 <= self.width <= 2048 and abs(self.speed) <= 1):
             raise ValueError("use a 1–150 km radius, 64–2048 pixels and ±1 m/s or less")
+        if self.rock_shadows not in ROCK_SHADOWS:
+            raise ValueError("Choose facet or ground for rock_shadows")
         if self.backend not in ("cpu", "gpu", "gl"):
             raise ValueError("invalid photometric backend")
         if abs(self.pitch) > 35:

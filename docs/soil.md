@@ -18,15 +18,15 @@ Run the rover in reverse so its forward cameras look back along the tracks. Afte
 
 ```bash
 uv run --locked lunar run --site mouton --quality fast --soil scm \
-  --speed -0.85 --pitch 28 --cameras left --headless --record \
+  --speed -0.85 --pitch 28 --cameras left --rock-shadows ground --headless --record \
   --until 8 --out output/rover-reverse
 ```
 
 The initial head pitch is 28° down. Open `stereo_left_ogre.png` for the native camera and `stereo_left_live.png` for the photometric camera. Their topics are `/rover/stereo_left` and `/lunar/stereo_left/image`. The two cameras run at different rates. Check `run.json` for exposure times and the number of surface updates.
 
-These are the actual left camera frames from an eight-second Jetty drive on the Product 104 Mons Mouton terrain. The rover reversed 6.70 m west. The bridge applied 38 surface updates during the run.
+The rover reversed 6.70 m west during an eight-second Jetty drive on the Product 104 Mons Mouton terrain. The bridge applied 38 surface updates. The native image comes from the last camera message. The Hapke image uses the saved 7.248 s head pose with the recorded terrain and stone state from the final scan. It uses [ground shadows](photometry.md#rock-shadows) to keep rocks dark where the underlying slope is shadowed.
 
-| Native camera at 8.00 s | Hapke camera at 7.25 s |
+| Native camera at 8.00 s | Hapke replay at 7.25 s |
 |---|---|
 | [![Gazebo rover camera looking along two tracks on Mons Mouton.](images/scm-mouton-ogre.png)](images/scm-mouton-ogre.png) | [![Photometric rover camera looking along two tracks on Mons Mouton.](images/scm-mouton-hapke.png)](images/scm-mouton-hapke.png) |
 

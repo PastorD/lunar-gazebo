@@ -23,7 +23,7 @@ from .photometry import MODELS
 from .render import RaySensors, display
 from .routes import Planner
 from .terrain import Level, RollingWindow, Terrain
-from .world import Config, Scene
+from .world import ROCK_SHADOWS, Config, Scene
 
 
 @dataclass(frozen=True)
@@ -49,8 +49,11 @@ class Campaign:
     width: int = 224
     lidar_columns: int = 1024
     photometry: str = "hapke"
+    rock_shadows: str = Config.rock_shadows
 
     def __post_init__(self):
+        if self.rock_shadows not in ROCK_SHADOWS:
+            raise ValueError(f"Choose rock_shadows from {ROCK_SHADOWS}")
         if self.site not in SITES or self.photometry not in MODELS:
             raise ValueError(f"Choose a site in {tuple(SITES)} and a model in {MODELS}")
         sizes = [
@@ -101,6 +104,7 @@ def _scene(cfg, out, cache):
             season=cfg.season_deg,
             seed=cfg.terrain_seed,
             model=cfg.photometry,
+            rock_shadows=cfg.rock_shadows,
             clear_radius=0,
             quality="fast",
         )
@@ -309,6 +313,8 @@ def run(cfg, out, cache, workers=1, resume=False, plan_only=False):
     scene = _scene(cfg, out, cache)
     if resume:
         meta = json.loads((out / "plan.json").read_text())
+        # Earlier plans always used facet visibility.
+        meta["config"].setdefault("rock_shadows", "facet")
         if (
             meta["config"] != json.loads(json.dumps(asdict(cfg)))
             or meta["paths_sha256"] != _digest(out / "paths.npz")
@@ -365,6 +371,7 @@ def main():
         parser.add_argument("--" + option.replace("_", "-"), type=type(getattr(Campaign, option)))
     parser.add_argument("--area-m", type=float, nargs=4, metavar=("WEST", "SOUTH", "EAST", "NORTH"))
     parser.add_argument("--site", choices=SITES)
+    parser.add_argument("--rock-shadows", choices=ROCK_SHADOWS)
     args = parser.parse_args()
     settings = tomllib.loads(args.config.read_text()) if args.config else {}
     settings.update(

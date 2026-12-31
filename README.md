@@ -128,6 +128,7 @@ uv run --locked lunar run --headless --physics-only --soil bekker-wong --quality
 - `--quality fast`, `standard` and `fine` give 12.5, 6.25 and 2.5 cm inner mesh spacing. The finest detail is synthetic. `--seed 42` fixes the initial feature locations. A 2.4 m level launch area helps initialize the suspension. Use `--clear-radius 0` for untouched relief.
 - [Rock collisions](docs/terrain.md#rock-contact-and-motion) work in every soil mode. Wheels can push or tip loose rocks under 25 cm across. Larger rocks stay embedded. Live runs activate individual bodies near the rover. Rebuild existing worlds to use the new collision geometry.
 - `--cameras left|stereo|all` selects one camera, the 40 cm stereo pair or both pairs. Choose `--width 320` for a smoke test. `--aa 2` traces four subpixels per pixel, and `--disc-samples 7` integrates seven solar directions per hit. These choices multiply CPU work.
+- [Rock shadows](docs/photometry.md#rock-shadows) use per-facet sunlight visibility by default. Add `--rock-shadows ground` to the photometric camera or trajectory collector to keep rock tips dark over shadowed terrain. This optional approximation also affects linear I/F.
 
 ### CPU and GPU photometry
 
@@ -174,7 +175,7 @@ Reverse with the head pitched down to keep the tracks in view. This uses the SCM
 
 ```bash
 uv run --locked lunar run --soil scm --quality fast --speed -0.85 --pitch 28 \
-  --cameras left --record --out output/tracks
+  --cameras left --rock-shadows ground --record --out output/tracks
 ```
 
 See the [crater crossing](docs/soil.md#when-a-wheel-crosses-a-crater) for the camera images and measured left and right wheel loads.

@@ -6,7 +6,7 @@ from pathlib import Path
 from .dem import SITES
 from .photometry import MODELS
 from .rover import CAMERAS
-from .world import Config, Scene
+from .world import ROCK_SHADOWS, Config, Scene
 
 
 def parser():
@@ -55,6 +55,12 @@ def parser():
     )
     p.add_argument(
         "--pitch", type=float, default=0, help="initial head pitch in degrees, positive down (±35)"
+    )
+    p.add_argument(
+        "--rock-shadows",
+        choices=ROCK_SHADOWS,
+        default=Config.rock_shadows,
+        help="test each rock facet in photometric cameras, or also require sunlit ground below it",
     )
     p.add_argument("--model", choices=MODELS, default="hapke", help="ray-traced camera response")
     p.add_argument(
@@ -120,6 +126,7 @@ def main():
         quality=a.quality,
         soil=a.soil,
         model=a.model,
+        rock_shadows=a.rock_shadows,
         backend=a.backend,
         pitch=a.pitch,
         speed=a.speed,

@@ -88,6 +88,21 @@ def _query(scene, origins, directions):
     )
 
 
+def _shadow_origins(mesh, tri, weights, face):
+    """Start on the same float32 triangles that Embree actually intersected.
+
+    Reconstruct locally instead of adding a long, rounded camera range to
+    the lens position. Bound the offset by the projected coordinate precision.
+    A fixed 0.2 mm lift can jump over a neighbouring chip on a small stone.
+    """
+    a, b, c = mesh.vertices[tri].astype("f").astype(float).transpose(1, 0, 2)
+    ab, ac = b - a, c - a
+    point = a + weights[:, 1:2] * ab + weights[:, 2:3] * ac
+    scale = np.abs(point) + np.maximum(np.abs(ab), np.abs(ac))
+    error = 4 * np.finfo("f").eps * np.sum(scale * np.abs(face), axis=1, keepdims=True)
+    return point + face * np.maximum(1e-6, error)
+
+
 class RaySensors:
     """Separate terrain and moving-stone acceleration structures per exposure."""
 
@@ -96,6 +111,7 @@ class RaySensors:
         self.scene = scene
         self.rover = scene.rover
         self.world = EmbreeScene()
+        self.ground = None
         self.geometry = []
         self.sun = scene.sun.direction
         self.default_base = transform([0, 0, scene.spawn_z], [0, 0, np.radians(scene.cfg.yaw)])
@@ -196,15 +212,51 @@ class RaySensors:
         ranges[mask] = r
         return ranges, (ranges[..., None] * rays).astype("f")
 
+    def _footprints(self, indices, points):
+        """Project rock hits vertically onto bare terrain for ground-shadow mode.
+
+        Neither the downward probe nor its light ray may hit the rock itself.
+        The terrain includes the current ruts and the distant horizon.
+        """
+        if self.ground is None:
+            self.ground = EmbreeScene()
+            self.ground_meshes = []
+            for kind, mesh, _ in self.geometry:
+                if kind != "rock":
+                    primitive = TriangleMesh(
+                        self.ground,
+                        np.ascontiguousarray(mesh.vertices, dtype="f"),
+                        np.ascontiguousarray(mesh.faces, dtype="i"),
+                    )
+                    self.ground_meshes.append((mesh, primitive))
+        if not self.ground_meshes:
+            return None
+        down = np.broadcast_to([0.0, 0.0, -1.0], points.shape)
+        hits = _query(self.ground, points, down)
+        valid = hits["geomID"] >= 0
+        if not valid.any():
+            return None
+        ids = hits["geomID"][valid]
+        normals = unit(hits["Ng"][valid])
+        starts = np.empty((len(ids), 3))
+        for idx in np.unique(ids):
+            use = ids == idx
+            mesh, _ = self.ground_meshes[idx]
+            tri = mesh.faces[hits["primID"][valid][use]]
+            u, v = hits["u"][valid][use], hits["v"][valid][use]
+            starts[use] = _shadow_origins(mesh, tri, np.c_[1 - u - v, u, v], normals[use])
+        return indices[valid], starts, normals
+
     def _samples(self, origin, rays, width, models, disc_samples):
         evaluate = self._shader()
         hit = self._query(np.broadcast_to(origin, rays.shape), rays)
         good = hit["geomID"] >= 0
         distance = np.where(good, hit["tfar"], np.nan)
-        points = origin + distance[good, None] * rays[good]
         face = unit(hit["Ng"][good])
         normals = face.astype(float)
-        albedo = np.ones(len(points))
+        albedo = np.ones(len(face))
+        offsets = np.empty_like(normals)
+        rocks = np.zeros(len(face), dtype=bool)
         ids = hit["geomID"][good]
         # Group by mesh. Compute barycentric UVs in the source triangle, including seam splits.
         for idx in np.unique(ids):
@@ -216,6 +268,9 @@ class RaySensors:
             tri = m.faces[hit["primID"][good][use]]
             u, v = hit["u"][good][use], hit["v"][good][use]
             weights = np.c_[1 - u - v, u, v]
+            offsets[use] = _shadow_origins(m, tri, weights, face[use])
+            if kind == "rock":
+                rocks[use] = True
             n = unit(np.einsum("ij,ijk->ik", weights, m.normals[tri]))
             if kind == "distant":
                 normals[use] = n
@@ -240,14 +295,26 @@ class RaySensors:
             )
         # One center ray or a uniform-area, deterministic golden-angle solar disk.
         # Terrain shadows are resolved independently at every surface intersection.
-        radiance = {m: np.zeros(len(points)) for m in models}
-        offsets = points + face * np.maximum(2.0e-4, 2.0e-6 * distance[good, None])
+        radiance = {m: np.zeros(len(face)) for m in models}
+        footprints = None
+        if getattr(self.scene.cfg, "rock_shadows", "facet") == "ground" and rocks.any():
+            footprints = self._footprints(np.flatnonzero(rocks), offsets[rocks])
         b = unit(np.cross(self.sun, [0.0, 0.0, 1.0]))
         for i in range(disc_samples):
             r = 0.0 if disc_samples == 1 else np.radians(0.2666) * np.sqrt((i + 0.5) / disc_samples)
             a = i * 2.399963229728653
             light = unit(self.sun + r * (b * np.cos(a) + np.cross(b, self.sun) * np.sin(a)))
             front = (face @ light) > 0
+            if footprints is not None:
+                indices, ground, up = footprints
+                # A sample must clear both the terrain horizon at the rock's
+                # footprint and the full scene at the actual visible facet.
+                exposed = (up @ light) > 0
+                if exposed.any():
+                    probes = ground[exposed]
+                    blockers = _query(self.ground, probes, np.broadcast_to(light, probes.shape))
+                    exposed[exposed] = blockers["geomID"] < 0
+                front[indices] &= exposed
             if np.any(front):
                 starts = offsets[front]
                 shadow = self._query(starts, np.broadcast_to(light, starts.shape))

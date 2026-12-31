@@ -98,6 +98,8 @@ def sensors():
             "all",
             "--disc-samples",
             "3",
+            "--rock-shadows",
+            "ground",
             "--until",
             "1.5",
         ),
