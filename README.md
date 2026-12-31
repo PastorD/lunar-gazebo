@@ -76,7 +76,6 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/runs:/work" \
 
 For a local build run `docker build --build-arg ROS_DISTRO=lyrical -t lunar:lyrical .` from the repository root. Substitute `jazzy` for the other variant. For desktop use, [install the native ROS 2 package with colcon](docs/ros2.md#build-a-native-overlay). The installed commands work without a checkout or uv at runtime. The standalone development instructions below use uv directly.
 
-
 ## Install on Ubuntu 24.04 x86-64
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). For a reproducible installation, clone the release with `git clone --branch v0.3.0 https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.

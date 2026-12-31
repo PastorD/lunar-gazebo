@@ -29,6 +29,8 @@ RUN useradd --uid 10001 --create-home --shell /bin/bash lunar && \
     install -d -o lunar -g lunar /work
 USER lunar
 WORKDIR /work
-ENV HOME=/home/lunar
+# Gazebo Transport uses USER to choose the same partition in every process.
+# A bind mount can run with a numeric host UID absent from the container passwd file.
+ENV HOME=/home/lunar USER=lunar
 ENTRYPOINT ["/usr/bin/tini","-g","--","/entrypoint.sh"]
 CMD ["ros2","launch","lunar_gazebo","simulation.launch.py","headless:=true","quality:=fast","out:=/work/output"]

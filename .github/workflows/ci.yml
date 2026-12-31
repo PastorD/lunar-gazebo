@@ -168,7 +168,27 @@ jobs:
             output/ci/tracks/*-before.png
             output/ci/tracks/*-after.png
             build/Testing/Temporary/LastTest.log
+  image-terrain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: terrain
+        with:
+          path: /tmp/verified-lola
+          key: image-dem-${{ hashFiles('lunar_sim/dem.py', 'lunar_sim/sdem.py') }}
+      - uses: astral-sh/setup-uv@v7
+        if: steps.terrain.outputs.cache-hit != 'true'
+      - name: Fetch and verify elevation grids with retries before both Docker runs
+        if: steps.terrain.outputs.cache-hit != 'true'
+        env:
+          LUNAR_DEM_CACHE: /tmp/verified-lola
+        run: uv run --locked python -m tools.ci_smoke dem
   image:
+    needs: image-terrain
     name: Installed image (${{ matrix.distro }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -196,17 +216,17 @@ jobs:
             'test "$(id -u)" != 0 && ! command -v uv && test ! -e /workspace/src && ros2 run lunar_gazebo commands --help'
           docker run --rm --network none -v "$PWD/tools/check_install.py:/tmp/probe.py:ro" \
             "lunar:$DISTRO" python3 /tmp/probe.py
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: /tmp/verified-lola
-          key: lola-${{ hashFiles('lunar_sim/dem.py') }}
+          key: image-dem-${{ hashFiles('lunar_sim/dem.py', 'lunar_sim/sdem.py') }}
       - name: Exercise installed launches, wheel support and cameras with a host UID
         run: |
           mkdir -p /tmp/verified-lola output/container
           docker run --rm --user "$(id -u):$(id -g)" -e GZ_IP=127.0.0.1 \
             -e LIBGL_ALWAYS_SOFTWARE=1 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
             -v "$PWD/tools/check_install.py:/tmp/probe.py:ro" \
-            -v /tmp/verified-lola:/dem -v "$PWD/output/container:/work" \
+            -v /tmp/verified-lola:/dem:ro -v "$PWD/output/container:/work" \
             "lunar:$DISTRO" python3 /tmp/probe.py --cache /dem --out /work
       - name: Stage the tested image by commit for the release workflow
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

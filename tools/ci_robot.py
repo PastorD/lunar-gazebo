@@ -33,7 +33,8 @@ def verify(out):
 
 
 def main():
-    from lunar_sim.live import Node
+    # The live adapter adds the system Jetty bindings to the uv interpreter.
+    from lunar_sim.live import Node  # isort: split
     from gz.msgs.twist_pb2 import Twist
 
     node = Node()
