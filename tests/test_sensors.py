@@ -95,6 +95,8 @@ def test_mouton_rover(tmp_path, monkeypatch):
     assert metadata["dem_product"] == "PGDA 104"
     assert metadata["dem_sources"] == scene.dem.sources
     assert sdf.findtext("world/gravity") == "0 0 -1.62"
+    assert sdf.findtext("world/physics/real_time_factor") == "1.0"
+    assert sdf.find("world/plugin[@name='lunar::BenchmarkSystem']") is None
     assert scene.loose_rocks
     names = [m.get("name") for m in sdf.findall("world/model")]
     assert len(set(names)) == len(names)

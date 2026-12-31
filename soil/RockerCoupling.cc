@@ -1,3 +1,5 @@
+#include "BenchmarkTimer.hh"
+
 #include <gz/plugin/RegisterMore.hh>
 #include <gz/sim/Joint.hh>
 #include <gz/sim/Model.hh>
@@ -23,6 +25,7 @@ class RockerCoupling final : public sim::System, public sim::ISystemConfigure,
   sim::Joint left, right;
   double stiffness{200000}, damping{2500}, limit{1500}, nextLog{};
   std::ofstream telemetry;
+  BenchmarkTimer timing{"rocker.csv"};
 
 public:
   void Configure(const sim::Entity &entity, const std::shared_ptr<const sdf::Element> &sdf,
@@ -58,6 +61,7 @@ public:
   {
     using Seconds = std::chrono::duration<double>;
     if (info.paused || Seconds(info.dt).count() <= 0) return;
+    const auto begin = timing.start();
     auto ql = left.Position(ecm), qr = right.Position(ecm);
     auto vl = left.Velocity(ecm), vr = right.Velocity(ecm);
     if (!ql || !qr || !vl || !vr || ql->size() != 1 || qr->size() != 1
@@ -74,6 +78,7 @@ public:
                 << torque << std::endl;
       nextLog = t + .05;
     }
+    timing.finish(t, begin);
   }
 };
 }

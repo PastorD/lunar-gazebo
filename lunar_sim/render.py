@@ -1,6 +1,7 @@
 """Embree terrain sensors sharing the Gazebo meshes, sun, extrinsics and simulation poses."""
 
 from functools import lru_cache
+from time import perf_counter
 
 import numpy as np
 from embreex.mesh_construction import TriangleMesh
@@ -116,7 +117,8 @@ def _shadow_origins(mesh, tri, weights, face):
 class RaySensors:
     """Separate terrain and moving-stone acceleration structures per exposure."""
 
-    def __init__(self, scene):
+    def __init__(self, scene, timing=None):
+        self.timing = timing
         self.gpu = None
         self.scene = scene
         self.rover = scene.rover
@@ -263,7 +265,11 @@ class RaySensors:
 
     def _samples(self, origin, rays, width, models, disc_samples):
         evaluate = self._shader()
+        if self.timing:
+            start = perf_counter()
         hit = self._query(np.broadcast_to(origin, rays.shape), rays)
+        if self.timing:
+            start = self.timing.lap("photo.primary", start)
         good = hit["geomID"] >= 0
         distance = np.where(good, hit["tfar"], np.nan)
         face = unit(hit["Ng"][good])
@@ -310,6 +316,8 @@ class RaySensors:
             normals[use] = unit(
                 maps[:, 1:2] * tangent + sign * maps[:, 2:3] * side + maps[:, 3:4] * n
             )
+        if self.timing:
+            start = self.timing.lap("photo.materials", start)
         # One center ray or a uniform-area, deterministic golden-angle solar disk.
         # Terrain shadows are resolved independently at every surface intersection.
         radiance = {m: np.zeros(len(face)) for m in models}
@@ -337,6 +345,8 @@ class RaySensors:
                     lit = lit[~_blocked(self.fixed, offsets[lit], light)]
                 if self.moving is not None and lit.size:
                     lit = lit[~_blocked(self.moving, offsets[lit], light)]
+                if self.timing:
+                    start = self.timing.lap("photo.shadows", start)
                 if lit.size:
                     view = -rays[good][lit]
                     for model in models:
@@ -344,6 +354,10 @@ class RaySensors:
                             evaluate(normals[lit], light, view, model, relative_albedo=albedo[lit])
                             / disc_samples
                         )
+                    if self.timing:
+                        start = self.timing.lap("photo.shading", start)
+            elif self.timing:
+                start = self.timing.lap("photo.shadows", start)
         return good, distance, radiance
 
     def camera(self, name, head=None, *, models=None, disc_samples=None):

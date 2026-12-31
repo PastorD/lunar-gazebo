@@ -122,6 +122,32 @@ def sensors():
         comparison
     )
     print(json.dumps(comparison, indent=2))
+    benchmark()
+
+
+def benchmark():
+    # Test the measurements, never a particular machine's speed.
+    out = ROOT / "performance"
+    subprocess.run(
+        [
+            sys.executable, "-m", "tools.benchmark_sim", "--out", str(out),
+            "--cache", str(CACHE), "--repeat", "2", "--warmup", "1",
+            "--duration", "3", "--quality", "fast", "--width", "160",
+            "--cameras", "left", "--photo-hz", "2",
+        ],
+        check=True,
+        timeout=360,
+    )
+    report = json.loads((out / "summary.json").read_text())
+    assert len(report["trials"]) == 2
+    for run in report["trials"]:
+        assert run["rtf"] > 0 and run["displacement_m"] > 0.1 and run["sim_s"] >= 2.999
+        for stage in ("server", "rocker", "soil.contact", "terrain.refresh",
+                      "photo.primary", "photo.camera.stereo_left", "lidar.mask"):
+            assert run["stages"][stage]["wall_s"] > 0, stage
+        for prefix in ("native.", "photo."):
+            for name in ("os1", "stereo_left"):
+                assert run["rates"][prefix + name]["count"] > 0, run["warnings"]
 
 
 def ros():
@@ -173,7 +199,7 @@ def ros():
 
 
 if __name__ == "__main__":
-    jobs = {"dem": data, "drive": drive, "rocks": rocks, "sensors": sensors, "ros": ros}
+    jobs = {"dem": data, "drive": drive, "rocks": rocks, "sensors": sensors, "benchmark": benchmark, "ros": ros}
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("jobs", nargs="+", choices=jobs)
     for job in p.parse_args().jobs:

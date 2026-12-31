@@ -10,6 +10,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from collections import deque
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -60,7 +61,9 @@ def point_message(xyz, header):
 
 
 class Bridge:
-    def __init__(self, scene, photometric=True, record=False):
+    def __init__(self, scene, photometric=True, record=False, timing=None):
+        self.timing = timing
+        self.span = timing.span if timing else lambda name: nullcontext()
         self.scene = scene
         self.node = Node()
         self.latest = None
@@ -87,9 +90,9 @@ class Bridge:
             self.cloud = self.node.advertise("/rover/os1/points_masked", PointCloudPacked)
             self.node.subscribe(LaserScan, "/rover/os1", self.on_scan)
             for name in scene.cfg.cameras:
-                if record:
+                if record or timing:
                     self.node.subscribe(
-                        Image, "/rover/" + name, lambda msg, k=name: self.images.update({k: msg})
+                        Image, "/rover/" + name, lambda msg, k=name: self.on_image(k, msg)
                     )
                 if photometric:
                     self.publishers[name] = (
@@ -99,7 +102,15 @@ class Bridge:
         self.log = (scene.cfg.out / "motion.csv").open("w", buffering=1)
         self.log.write("time_s,x_m,y_m,z_m,window_updates\n")
 
+    def on_image(self, name, msg):
+        if self.timing and msg.data:
+            self.timing.event("native." + name)
+        if self.record:
+            self.images[name] = msg
+
     def pose(self, msg):
+        if self.timing:
+            arrival = time.perf_counter()
         poses = {p.name: p for p in msg.pose if p.name in ("rover", "head_pitch_link")}
         if len(poses) == 2:
             base = matrix(poses["rover"])
@@ -107,9 +118,16 @@ class Bridge:
             rocks = {p.name: matrix(p) for p in msg.pose if p.name.startswith("loose_")}
             self.latest = (msg.header, base, head, rocks)
             stamp = msg.header.stamp
-            self.history.append((stamp.sec + stamp.nsec * 1.0e-9, head, base, rocks))
+            t = stamp.sec + stamp.nsec * 1.0e-9
+            self.history.append((t, head, base, rocks))
+            if self.timing:
+                self.timing.pose(t, arrival, base[:3, 3])
 
     def on_scan(self, msg):
+        with self.span("lidar.mask"):
+            self.mask_scan(msg)
+
+    def mask_scan(self, msg):
         try:
             if (msg.vertical_count, msg.count) != self.aperture.shape:
                 raise ValueError("Gazebo scan and OS1 profile shapes differ")
@@ -121,6 +139,8 @@ class Bridge:
             self.cloud.publish(point_message(xyz, msg.header))
             stamp = msg.header.stamp.sec + msg.header.stamp.nsec * 1.0e-9
             self.scan = (r, xyz, stamp, self.committed_surface)
+            if self.timing:
+                self.timing.event("native.os1")
         except Exception as exc:
             self.failure = exc
 
@@ -132,11 +152,16 @@ class Bridge:
     def refresh(self, x, y):
         if not self.scene.needs_update(x, y):
             return
+        with self.span("terrain.refresh"):
+            self._refresh(x, y)
+
+    def _refresh(self, x, y):
         # The old window still surrounds the robot. Pause at the boundary, create
         # the new tiles before unloading old ones and resume only on success.
         rolling = self.scene.window.needs_update(x, y)
         self.request("control", WorldControl(pause=True))
-        added, removed = self.scene.update(x, y)
+        with self.span("terrain.build"):
+            added, removed = self.scene.update(x, y)
         batch = EntityFactory_V()
         for model in added:
             root = ET.Element("sdf", version="1.12")
@@ -148,10 +173,14 @@ class Bridge:
             self.request("remove/blocking", Entity(name=name, type=Entity.MODEL))
         if rolling:
             self.rolling += 1
+            if self.timing:
+                self.timing.event("terrain.roll")
         if self.scene.tracks:
             self.committed_surface = self.scene.tracks.raw
             if any(m.get("name").startswith("surface_") for m in added):
                 self.surface_updates += 1
+                if self.timing:
+                    self.timing.event("terrain.surface")
         # The GUI can open an OBJ asynchronously. Give retired, revision-specific
         # mesh files a grace period. Never remove the original support geometry.
         now = time.monotonic()
@@ -174,12 +203,16 @@ class Bridge:
     def render(self, ray, header, head, rocks, samples):
         # Use the same frozen scene and pose for the photometry and geometric lidar.
         # This worker holds its own reference to the old meshes if the rover rolls.
-        ray.update_rocks(rocks)
-        ranges, xyz = ray.scan(head)
+        with self.span("photo.rocks"):
+            ray.update_rocks(rocks)
+        with self.span("photo.lidar"):
+            ranges, xyz = ray.scan(head)
         msg = point_message(xyz, header)
         msg.header.ClearField("data")
         msg.header.data.add(key="frame_id", value=[self.scene.rover.profile["frame"]])
         self.ray_cloud.publish(msg)
+        if self.timing:
+            self.timing.event("photo.os1")
         if self.record:
             np.savez_compressed(
                 self.scene.cfg.out / "os1_live.npz",
@@ -190,23 +223,27 @@ class Bridge:
                 stamp=header.stamp.sec + header.stamp.nsec * 1e-9,
             )
         for name, (linear_pub, display_pub) in self.publishers.items():
-            frames, _ = ray.camera(name, head, disc_samples=samples)
+            with self.span("photo.camera." + name):
+                frames, _ = ray.camera(name, head, disc_samples=samples)
             value = frames[self.scene.cfg.model]
-            gray = display(value)
-            for pub, im, fmt in [
-                (linear_pub, value.astype("<f4"), R_FLOAT32),
-                (display_pub, gray, L_INT8),
-            ]:
-                msg = Image(
-                    height=im.shape[0],
-                    width=im.shape[1],
-                    step=im.strides[0],
-                    pixel_format_type=fmt,
-                    data=im.tobytes(),
-                )
-                msg.header.stamp.CopyFrom(header.stamp)
-                msg.header.data.add(key="frame_id", value=[name + "_optical_frame"])
-                pub.publish(msg)
+            with self.span("photo.publish"):
+                gray = display(value)
+                for pub, im, fmt in [
+                    (linear_pub, value.astype("<f4"), R_FLOAT32),
+                    (display_pub, gray, L_INT8),
+                ]:
+                    msg = Image(
+                        height=im.shape[0],
+                        width=im.shape[1],
+                        step=im.strides[0],
+                        pixel_format_type=fmt,
+                        data=im.tobytes(),
+                    )
+                    msg.header.stamp.CopyFrom(header.stamp)
+                    msg.header.data.add(key="frame_id", value=[name + "_optical_frame"])
+                    pub.publish(msg)
+            if self.timing:
+                self.timing.event("photo." + name)
             if self.record:
                 Bitmap.fromarray(gray).save(self.scene.cfg.out / f"{name}_live.png")
                 np.save(self.scene.cfg.out / f"{name}_if.npy", value)
@@ -275,6 +312,11 @@ class Bridge:
                 raise TimeoutError(
                     "Gazebo live timeout. Check the server log and transport partition"
                 )
+            if self.timing and self.timing.done:
+                self.request("control", WorldControl(pause=True))
+                if rendering is not None:
+                    rendering.result()
+                return
             if self.latest is None:
                 time.sleep(0.02)
                 continue
@@ -289,13 +331,15 @@ class Bridge:
             last = t
             self.log.write(f"{t},{x},{y},{z},{self.rolling}\n")
             previous = self.ray
-            self.scene.sync_rock_poses(rocks)
+            with self.span("terrain.sync"):
+                self.scene.sync_rock_poses(rocks)
             self.refresh(x, y)
             if previous is not None and previous is not self.ray:
                 pool.submit(previous.close)
             if self.publishers and rendering is None and (t - last_render >= 1 / rate):
                 if self.ray is None:
-                    self.ray = RaySensors(self.scene)
+                    with self.span("photo.scene"):
+                        self.ray = RaySensors(self.scene, timing=self.timing)
                 # Back pressure drops obsolete poses instead of queuing unbounded images.
                 rendering = pool.submit(self.render, self.ray, header, head, rocks, samples)
                 last_render = t
@@ -311,10 +355,12 @@ class Bridge:
             raise RuntimeError(f"Gazebo stopped early (exit {process.returncode})")
 
 
-def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record):
+def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record, timing=None):
     # Leave ordinary Jetty transport settings untouched. Optional server command
     # supports the standalone Jetty executable alongside the 'gz sim' wrapper.
     env = os.environ.copy()
+    if timing:
+        env["LUNAR_BENCHMARK_DIR"] = str(timing.directory.resolve())
     plugins = [
         Path("build/soil").resolve(),
         *map(Path, filter(None, env.get("GZ_SIM_SYSTEM_PLUGIN_PATH", "").split(":"))),
@@ -334,7 +380,7 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
     process = subprocess.Popen([*cmd, "-r", str(world)], env=env, start_new_session=True)
     bridge = None
     try:
-        bridge = Bridge(scene, rate > 0, record)
+        bridge = Bridge(scene, rate > 0, record, timing)
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="lunar-sensors") as pool:
             try:
                 bridge.loop(process, pool, rate, disc_samples, until, timeout)
@@ -358,8 +404,9 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
                 process.wait()
         if bridge is not None:
             bridge.log.close()
-            results = bridge.save()
-            print(json.dumps(results))
+            if record or not timing:
+                results = bridge.save()
+                print(json.dumps(results))
     if record and scene.cfg.sensors:
         if not all(name in results["images"] for name in scene.cfg.cameras) or not results.get(
             "valid"

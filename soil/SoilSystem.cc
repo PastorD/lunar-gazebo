@@ -1,4 +1,5 @@
 #include "Soil.hh"
+#include "BenchmarkTimer.hh"
 
 #include <gz/common/Console.hh>
 #include <gz/math/Vector3.hh>
@@ -42,6 +43,7 @@ class SoilSystem final : public sim::System, public sim::ISystemConfigure,
   fs::file_time_type stamp;
   std::string file, tracks, deformation;
   std::ofstream telemetry;
+  BenchmarkTimer timing{"soil.csv"};
   double nextLoad{}, nextTelemetry{}, nextTracks{}, nextDeformation{};
   std::uint64_t tick{};
   bool offGrid{};
@@ -131,6 +133,7 @@ public:
     const double dt = Seconds(info.dt).count(), t = Seconds(info.simTime).count();
     if (dt < 0) Reset(info, ecm);
     if (info.paused || dt <= 0) return;
+    const auto begin = timing.start();
     if (t >= nextLoad)
     {
       nextLoad = t + .1;
@@ -159,7 +162,9 @@ public:
       const auto center = vec(pose.Pos());
       const Wheel wheel{center, vec(pose.Rot().RotateVector(tire.axis)), vec(*v), vec(*w),
                         tire.radius, tire.width};
+      const auto solve = timing.start();
       const Reaction result = contact.step(mode, grid, wheel, tire.link.Entity(), tick, dt);
+      timing.contact(solve);
       missing = missing || result.outside;
       const auto f = result.force, m = result.torque;
       if (result.samples) tire.link.AddWorldWrench(ecm, vector3(f), vector3(m));
@@ -188,6 +193,7 @@ public:
       publishDeformation(t);
       nextDeformation = t + .2;
     }
+    timing.finish(t, begin);
   }
 };
 }

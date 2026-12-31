@@ -430,7 +430,7 @@ class Scene:
         (c.out / "scene.json").write_text(json.dumps(info, default=str, indent=2) + "\n")
         return info
 
-    def build(self):
+    def build(self, *, benchmark_rtf=None):
         c = self.cfg
         write_materials(c.out, c.seed)
         (c.out / "lunar.mtl").write_text("newmtl ground\nKd 1 1 1\nKs 0 0 0\n")
@@ -441,7 +441,9 @@ class Scene:
         tag(world, "gravity", "0 0 -1.62")
         physics = ET.SubElement(world, "physics", name="lunar", type="ignored")
         tag(physics, "max_step_size", 0.001)
-        tag(physics, "real_time_factor", 1.0)
+        tag(physics, "real_time_factor", 1.0 if benchmark_rtf is None else benchmark_rtf)
+        if benchmark_rtf is not None:
+            ET.SubElement(world, "plugin", filename="libLunarSoil.so", name="lunar::BenchmarkSystem")
         scene = ET.SubElement(world, "scene")
         tag(scene, "ambient", "0 0 0 1")
         tag(scene, "background", "0 0 0 1")

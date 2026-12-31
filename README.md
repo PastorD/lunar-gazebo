@@ -40,6 +40,7 @@ Gold dots mark the defaults for `lunar run`. Select the diagram to see it at ful
 | Run a traction study | `--quality standard --soil bekker-wong` | `--physics-only` skips all sensors |
 | Drive in existing wheel tracks | `--quality standard --soil scm` | [See and measure the ruts](docs/soil.md#visible-tire-tracks) |
 | Check backscatter at low Sun | `--quality fine` | `snapshot --model hapke --disc-samples 7 --aa 2` |
+| [Measure real-time factor and stage costs](#benchmark-a-moving-simulation) | Repeat a moving drive with one or all soils | Compare lidar, native cameras and photometry |
 | Compare all six reflectance laws | Hold pose, time, seed and terrain fixed | `snapshot --compare` shares surface intersections |
 
 [Compare three 18-second drives at Mons Mouton](https://pastord.github.io/lunar-gazebo/soil.html#mons-mouton-traverse). Explore eastward progress, lateral drift, wheel loads and permanent rut depths, or [download the Gazebo logs](docs/results/soil-traverse.zip).
@@ -142,6 +143,45 @@ LIBGL_ALWAYS_SOFTWARE=1 uv run --locked python -m tools.benchmark_photo --allow-
 ```
 
 The benchmark identifies the device, includes data transfer, reports numerical differences and rejects software renderers by default. See [shading measurements](docs/photometry.md#measured-shading-cost).
+
+### Benchmark a moving simulation
+
+Build the release plugin above after updating the checkout. Run this from the repository root on the computer you want to measure. Keep other workloads idle and use the same DEM cache, seed, camera settings and power mode when comparing computers.
+
+```bash
+# Three fresh drives with SCM, native OS1 and stereo, and photometric stereo
+uv run --locked python -m tools.benchmark_sim
+
+# Isolate the sensor layers with five repeats of each workload
+uv run --locked python -m tools.benchmark_sim --profile sweep --repeat 5 \
+  --warmup 3 --duration 20 --site mouton --quality fast --speed 0.8 \
+  --width 320 --cameras stereo --photo-hz 2 --out output/sensor-cost
+
+# Compare the three contact models without camera or lidar rendering
+uv run --locked python -m tools.benchmark_sim --profile physics --all-soils \
+  --duration 20 --repeat 5 --out output/soil-cost
+```
+
+The default drive commands 0.8 m/s wheel speed on the seeded Mons Mouton site. Each repeat starts a fresh headless Jetty server and rover, warms up for 2 simulated seconds after the first pose and measures the next 10 simulated seconds. Alternate rounds reverse the case order. The clock stops at the first pose covering the requested interval. Setup, warmup and final sensor drain are excluded. The script rejects a trial with less than 2 cm of net horizontal movement. Compare measured path lengths as well as commanded speed, especially when changing soil or encountering obstacles.
+
+**RTF** is elapsed simulation time divided by monotonic wall time between the first and last measured pose receipts. At 0.5×, ten simulated seconds take twenty wall seconds. Benchmark worlds default to uncapped execution. Use `--rtf-limit 1` to test normal pacing. Check the delivered rates alongside RTF. Native rates count received camera images and processed OS1 scans. Photometric rates count completed publications, which can fall behind the requested rate when the worker is busy.
+
+| `--profile` | Work enabled |
+|---|---|
+| `physics` | Server, rover, contact, moving rocks, terrain streaming and SCM surface refresh when selected |
+| `lidar` | Adds native OS1 rendering at 10 Hz and aperture masking |
+| `native` | Adds the selected OGRE 2 cameras at 10 Hz |
+| `full` (default) | Adds the photometric cameras and their matching geometric OS1 scan at `--photo-hz` |
+| `sweep` | Runs all four workloads and compares adjacent levels within each repeat and soil |
+
+Use `--soil rigid`, `--soil bekker-wong` or `--soil scm` (default). Combining `--all-soils` and `--profile sweep` runs **12 drives per repeat**. Select the same `--backend`, `--model`, `--aa`, `--disc-samples` and other scene flags as for a live run. The GUI, ROS bridge and recording to disk are outside this benchmark.
+
+Open `report.md` in the printed output directory. It includes medians and the 25th–75th percentile range. `summary.json` contains the machine, settings and individual measurements. `trials.csv` has one row per drive. Each drive directory keeps the pose trace, raw plugin timers, scene metadata and log. Choose an empty output directory for each experiment.
+
+- **End-to-end cost** comes from paired differences in wall milliseconds per simulated second. The soil comparison uses rigid contact as its baseline and includes the effect of SCM surface updates. A negative difference can occur with noise or overlapping work. Increase the duration and repeats when the spread is large.
+- **Stage timings overlap.** The server timer covers early PreUpdate through entry to PostUpdate, including rocker coupling and the soil plugin. Wheel contact solves are nested inside the soil timer. Rigid contact is handled by the physics engine. The timing files group server and soil work into 20 ms simulated intervals by their end time.
+- **Native rendering** covers the shared OGRE 2 sensor pass on Jetty 10.8 or newer. The sweep separates the effect of adding cameras to lidar. Python timers measure terrain refresh, masking, scene construction, geometric lidar, each photometric camera and its ray tracing, materials, shadows, shading and publication. They measure elapsed time, including waits. They do not measure GPU kernel time.
+- **Terrain coverage** depends on actual motion. A short drive can update SCM tracks without rolling the terrain window. Use a longer drive to include tile replacements and check the reported roll count.
 
 ### Drive from ROS 2
 

@@ -11,9 +11,11 @@ set_target_properties(lunar_contact PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(LUNAR_BUILD_GZ)
   # Jetty exports unversioned package names and versioned config files.
   find_package(gz-sim 10 REQUIRED)
+  find_package(gz-common 7 REQUIRED COMPONENTS events)
   find_package(gz-plugin 4 REQUIRED COMPONENTS register)
-  add_library(LunarSoil SHARED SoilSystem.cc RockerCoupling.cc)
-  target_link_libraries(LunarSoil PRIVATE lunar_contact gz-sim::gz-sim gz-plugin::register)
+  add_library(LunarSoil SHARED SoilSystem.cc RockerCoupling.cc BenchmarkSystem.cc)
+  target_link_libraries(LunarSoil PRIVATE lunar_contact gz-sim::gz-sim gz-plugin::register
+                                         gz-common::events)
   install(TARGETS LunarSoil LIBRARY DESTINATION lib)
 endif()
 if(BUILD_TESTING)

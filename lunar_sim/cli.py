@@ -9,11 +9,7 @@ from .rover import CAMERAS
 from .world import ROCK_SHADOWS, Config, Scene
 
 
-def parser():
-    p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
-    )
-    p.add_argument("action", choices=["build", "run", "snapshot"])
+def add_world_options(p):
     p.add_argument(
         "--out", type=Path, default=Path("output"), help="specific directory for this run"
     )
@@ -72,11 +68,19 @@ def parser():
     p.add_argument(
         "--aa", type=int, choices=[1, 2, 3], default=1, help="photometric subpixel grid per axis"
     )
-    p.add_argument("--compare", action="store_true", help="output every model in a single snapshot")
     p.add_argument("--width", type=int, default=640, help="camera width in pixels (16:9)")
     p.add_argument(
         "--cameras", choices=["left", "stereo", "all"], default="stereo", help="camera set"
     )
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    p.add_argument("action", choices=["build", "run", "snapshot"])
+    add_world_options(p)
+    p.add_argument("--compare", action="store_true", help="output every model in a single snapshot")
     p.add_argument(
         "--physics-only", action="store_true", help="disable all optical and lidar sensors"
     )
@@ -104,17 +108,9 @@ def parser():
     return p
 
 
-def main():
-    p = parser()
-    a = p.parse_args()
-    if a.compare and a.action != "snapshot":
-        p.error("--compare requires snapshot")
-    if a.physics_only and (a.record or a.action == "snapshot"):
-        p.error("sensors required for recording and snapshots")
-    if a.disc_samples < 1 or min(a.clear_radius, a.until, a.timeout, a.photo_hz) < 0:
-        p.error("invalid sample count, spawn radius, rate or duration")
+def world_config(a, *, sensors, live):
     lat, lon = a.location or SITES[a.site]
-    cfg = Config(
+    return Config(
         out=a.out,
         cache=a.cache,
         lat=lat,
@@ -136,10 +132,23 @@ def main():
         yaw=a.yaw,
         clear_radius=a.clear_radius,
         cameras=CAMERAS[: {"left": 1, "stereo": 2, "all": 4}[a.cameras]],
-        sensors=not a.physics_only,
+        sensors=sensors,
         fine=not a.regional_only,
-        stream_rocks=a.action == "run",
+        stream_rocks=live,
     )
+
+
+def main():
+    p = parser()
+    a = p.parse_args()
+    if a.compare and a.action != "snapshot":
+        p.error("--compare requires snapshot")
+    if a.physics_only and (a.record or a.action == "snapshot"):
+        p.error("sensors required for recording and snapshots")
+    if a.disc_samples < 1 or min(a.clear_radius, a.until, a.timeout, a.photo_hz) < 0:
+        p.error("invalid sample count, spawn radius, rate or duration")
+    cfg = world_config(a, sensors=not a.physics_only, live=a.action == "run")
+    lat, lon = cfg.lat, cfg.lon
     s = Scene(cfg)
     print(
         f"Site ({lat}, {lon}), datum {s.dem.datum:.3f} m, Sun azimuth {s.sun.azimuth_deg:.2f}°, "
