@@ -120,15 +120,23 @@ Live camera and OS1 rays use the same reported poses for [moving stones](terrain
 
 ### Rock shadows
 
-The left camera below looks along wheel tracks at Mons Mouton. Look at the dark slope on the right. The Sun is 5.51° above horizontal. Some rocks rise high enough above the slope for sunlight to reach their exposed faces. Both images use the same camera pose, terrain, rocks, exposure and Hapke parameters.
+The dark slope on the right of this Mons Mouton view contains three rocks. At a solar elevation of 5.51°, a slope can face away from the Sun while a stone on it receives sunlight across most of its visible face. On the rightmost boulder the shaded base blends into the black soil. Both images use the same camera pose, rocks, terrain, exposure and Hapke parameters.
 
 | Facet visibility · default | Ground visibility · optional |
 |---|---|
-| [![Sunlit rock tips on the right slope with the default facet test.](images/mouton-facet-shadows.png)](images/mouton-facet-shadows.png) | [![The same rocks follow the shadow of the terrain beneath them.](images/scm-mouton-hapke.png)](images/scm-mouton-hapke.png) |
+| [![Three rocks with different amounts of direct sunlight on the right slope.](images/mouton-facet-shadows.png)](images/mouton-facet-shadows.png) | [![The same rocks follow the shadow of the terrain beneath them.](images/scm-mouton-hapke.png)](images/scm-mouton-hapke.png) |
 
-- **`--rock-shadows facet`** traces each ray from the visible rock triangle toward the Sun. Use this for radiometry. A rock can catch light above a shadowed crater floor. A fully occluded facet receives zero direct light.
-- **`--rock-shadows ground`** additionally requires each solar sample to reach the terrain directly below the rock hit. This conservative visual approximation suppresses exposed tips in ground shadow. A separate terrain mesh includes wheel ruts and distant ridges and excludes the stones themselves, so a rock cannot suppress its own illumination by shading its footprint. The extra terrain queries cost memory and time.
+- **`--rock-shadows facet`** tests the line from each visible point on a rock to each solar sample. A single triangle can be partly shaded. The terrain test starts at the reconstructed surface point. Only the test against other rock triangles uses a small normal offset to avoid self-intersection. Keeping the two tests separate prevents that offset from moving the projected terrain shadow.
+- **`--rock-shadows ground`** also requires sunlight to reach the soil directly below that point. This visual approximation can darken physically exposed surfaces. It uses additional rays against the terrain, including tire tracks and distant ridges. Stones are excluded from this extra test so they cannot suppress their own light by shading the ground.
 
 Both modes apply to fixed and moving rocks in all six photometric models, with CPU or OpenGL shading. The selection affects linear I/F and its 8-bit preview. Camera depth, lidar, dynamics and native Gazebo OGRE lighting are independent of this setting. `lunar-collect` accepts the same flag or `rock_shadows = "ground"` in the campaign TOML. Use a fresh output directory when changing shadow modes.
 
-For very small facets, the renderer reconstructs the hit from the triangle vertices and barycentric coordinates. The shadow ray starts just above it with a precision-dependent offset. The previous fixed minimum of 0.2 mm could skip an adjoining facet. The [regression test](../tests/test_shadow_bias.py) replays one such ray from pixel (589, 134) in the 640 × 360 frame and checks shallow, deep and partial shadows.
+#### Checking the shadow line
+
+[![The rightmost boulder's blue base is hidden against the soil. All 179 of its terrain-blocked camera pixels are black. The smaller lower stone is 96 percent lit.](images/mouton-shadow-projection.svg)](images/mouton-shadow-projection.svg)
+
+For this check we used the [reverse drive](soil.md#visible-tire-tracks), the 7.248 s head pose and the final 8 s terrain and stone snapshot. The 640 × 360 frame uses one camera sample per pixel and one ray to the center of the Sun. We independently sliced the terrain triangles along the vertical plane through each rock hit and the Sun. At horizontal distance `d` toward the Sun, an edge at elevation `z` projects back to `z − d tan(elevation)`. The highest projected edge determines the shadow boundary. Subtract the soil height under that hit to read the shadow depth in the figure.
+
+Of 626 visible rock pixels, **all 191 below the terrain shadow boundary were black**. The upper stone had 12 terrain-blocked pixels, the lower one had none and the clipped boulder had 179. Other dark pixels include surfaces facing away from the light. At the lower stone, the shadow reached about 3 mm above the soil while the lowest visible sample was 4.8 mm high. A 96% lit face is consistent with that shallow shadow. These counts describe the part of each rock seen by the camera.
+
+The [projection tests](../tests/test_shadow_bias.py) sweep a sloping ridge shadow across one triangle, check two samples 0.2 mm apart on a rock 1 km from the origin, and cover partial solar visibility and self-shadowing on a chipped stone.

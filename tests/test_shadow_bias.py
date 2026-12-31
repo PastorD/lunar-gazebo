@@ -67,6 +67,10 @@ def ridge_scene(height, moving):
     surface = Mesh(vertices, faces, vertices[:, :2])
     v = np.array([[-0.06, -0.06, 0.1], [0.06, -0.06, 0.1], [0.0, 0.06, 0.1]])
     stone = Mesh(v, np.array([[0, 1, 2]]), v[:, :2], normal_groups=np.arange(3))
+    return rock_sensor(surface, stone, moving)
+
+
+def rock_sensor(surface, stone, moving):
     scene = SimpleNamespace(
         cfg=SimpleNamespace(yaw=0, seed=42, rock_shadows="facet"),
         spawn_z=0,
@@ -80,6 +84,31 @@ def ridge_scene(height, moving):
     if not moving:
         sensor.add("rock", stone)
     return sensor
+
+
+@pytest.mark.parametrize("moving", [False, True])
+def test_distant_ridge_splits_one_rock_triangle(moving):
+    # At x=40 m a solar ray has risen 8 m. The sloping crest therefore
+    # projects a shadow up to z=0.15+0.5*y on the vertical face at x=0.
+    ridge = np.array([[40, -1, 7.65], [40, 1, 8.65], [40, 0, 0]])
+    face = np.array([[0, -0.3, 0], [0, 0.3, 0], [0, 0, 0.2]])
+    tri = np.array([[0, 1, 2]])
+    sensor = rock_sensor(
+        Mesh(ridge, tri, ridge[:, 1:]),
+        Mesh(face, tri, face[:, 1:], normal_groups=np.arange(3)),
+        moving,
+    )
+    # Each camera ray intersects the same triangle. At 14.5 and 15.5 cm
+    # samples at the same height straddle the projected shadow line.
+    y, z = np.meshgrid([-0.02, 0, 0.02], [0.01, 0.05, 0.1, 0.135, 0.145, 0.155, 0.18])
+    eye = np.array([1.0, 0.0, 0.1])
+    rays = np.column_stack((np.zeros(y.size), y.ravel(), z.ravel())) - eye
+    ranges = np.linalg.norm(rays, axis=1)
+    valid, distance, values = sensor._samples(eye, rays / ranges[:, None], 640, MODELS, 1)
+    assert valid.all()
+    np.testing.assert_allclose(distance, ranges, rtol=1e-6)
+    for model in MODELS:
+        np.testing.assert_array_equal(values[model].reshape(y.shape) > 0, z > 0.15 + 0.5 * y)
 
 
 def sample(sensor, mode, count=1, x=0):
@@ -124,3 +153,25 @@ def test_rock_shadow_selection():
     assert parser().parse_args(["snapshot", "--rock-shadows", "ground"]).rock_shadows == "ground"
     with pytest.raises(ValueError, match="rock_shadows"):
         Config(rock_shadows="unrecognized")
+
+
+@pytest.mark.parametrize("moving", [False, True])
+def test_terrain_projection_is_independent_of_rock_self_shadow_offset(moving):
+    # A translated, sloping face needs a larger numerical normal offset than
+    # one near the origin. A ridge 10 m away should still split two samples
+    # only 0.2 mm apart vertically. Its crest is 2.1 m and dz/dx = 0.2.
+    ridge = np.array([[1010, -1, 2.1], [1010, 1, 2.1], [1010, 0, 0.0]])
+    face = np.array([[1000.125, -0.3, -0.025], [1000.125, 0.3, -0.025], [999.875, 0, 0.225]])
+    tri = np.array([[0, 1, 2]])
+    sensor = rock_sensor(
+        Mesh(ridge, tri, ridge[:, 1:]),
+        Mesh(face, tri, face[:, 1:], normal_groups=np.arange(3)),
+        moving,
+    )
+    eye = np.array([1001.0, 0.0, 0.1])
+    rays = np.array([[-1.0, 0.0, -0.0001], [-1.0, 0.0, 0.0001]])
+    rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+    valid, _, values = sensor._samples(eye, rays, 640, MODELS, 1)
+    assert valid.all()
+    for model in MODELS:
+        np.testing.assert_array_equal(values[model] > 0, [False, True])
