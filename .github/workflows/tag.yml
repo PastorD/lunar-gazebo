@@ -1,0 +1,38 @@
+name: Tag a tested release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Enter v followed by the package version
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check package version and both test suites on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          [[ "$TAG" == "v$version" ]] || { echo "Expected v$version"; exit 1; }
+          for workflow in ci.yml pages.yml; do
+            result=$(gh run list --workflow "$workflow" --branch main --event push \
+              --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
+            [[ "$result" == success ]] || { echo "$workflow has not passed on $GITHUB_SHA"; exit 1; }
+          done
+      - name: Push an annotated tag without overwriting existing tags
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" "$GITHUB_SHA" -m "Lunar Gazebo $TAG"
+          git push origin "refs/tags/$TAG"

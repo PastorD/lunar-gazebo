@@ -1,4 +1,6 @@
+import gc
 import math
+import weakref
 from collections import Counter
 
 import numpy as np
@@ -9,6 +11,18 @@ from lunar_sim.terrain import Crater, Level, RollingWindow, Terrain, lifetime_my
 
 def plane(x, y):
     return 0.031 * x - 0.062 * y + 2
+
+
+def test_cached_features_release_the_dem():
+    def dem(x, y):
+        return plane(x, y)
+
+    reference = weakref.ref(dem)
+    terrain = Terrain(dem)
+    terrain.rocks(-4, -4, 4, 4)
+    del terrain, dem
+    gc.collect()
+    assert reference() is None
 
 
 def test_dem_and_optional_pad():

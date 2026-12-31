@@ -1,8 +1,8 @@
 # Wheel–regolith interaction
 
-[![Rigid mesh contact, Bekker–Wong arc integration and SCM soil cells. Bars compare eastward progress after 18 seconds in the archived Mons Mouton runs.](images/module-soil.svg)](images/module-soil.svg)
+[![Rigid mesh contact, Bekker–Wong arc integration and SCM soil cells. Bars compare eastward progress after 18 seconds in the Mons Mouton runs.](images/module-soil.svg)](images/module-soil.svg)
 
-Choose `rigid` for sensor and navigation work, `bekker-wong` for large slip or slope sweeps and `scm` for repeated passes over the same soil. The more expensive modes add physical effects. Their predictive accuracy still depends on soil measurements and wheel geometry.
+Choose `rigid` for sensor and navigation work, `bekker-wong` for large slip or slope sweeps and `scm` for repeated passes over the same soil. The models differ in how they calculate support and retain soil history. Predictive accuracy depends on soil measurements and wheel geometry.
 
 | Mode | Wheel–regolith contact | Soil state left behind | Important limits |
 |---|---|---|---|
@@ -58,63 +58,59 @@ Only `scm` keeps permanent soil history. The solver checks each contact cell for
 
 The live bridge updates the viewport, native sensors and photometric ray tracer from one field of permanent depths. It divides touched inner tiles into 2 m patches, refines triangles near the footprint and lowers the vertices by the interpolated vertical depth. The same geometry affects shadows, camera ranges and lidar intersections. Depth is shown at its physical scale. For contrast, faces with mean sinkage of at least 2 mm use 85% of the original albedo, dropping to 70% at 8 mm. This tint is an illustrative assumption. It has no effect on forces or range.
 
-The soil solver applies its history to the original ground, so the visual mesh never feeds back into wheel sinkage. Loose rocks keep their rigid support surface. The live bridge briefly pauses physics to exchange changed visuals. Rolling the window preserves tracks in world coordinates. Resetting the simulation clears them. Opening an exported SDF alone omits the live bridge. Headless physics-only runs skip visual updates, and offline trajectory playback has no wheel loads.
+The soil solver applies its history to the original ground, so the visual mesh never feeds back into wheel sinkage. Loose rocks keep their rigid support surface. The live bridge briefly pauses physics to exchange changed visuals. Rolling the window preserves tracks in world coordinates. Resetting the simulation clears them. Opening an exported SDF alone omits the live bridge. The `lunar run --headless --physics-only` command skips visual updates. The [moving simulation benchmark](https://pastord.github.io/lunar-gazebo/start.html#benchmark-a-moving-simulation) keeps SCM surface work enabled across its sensor profiles for a consistent comparison. Offline trajectory playback has no wheel loads.
 
 ## Mons Mouton traverse
 
-The archived drives below predate movable rocks. They used fixed clasts throughout the terrain. A new run can follow a different path after the first wheel–rock contact.
+**Rigid contact took the rover farthest east.** After 18 simulated seconds, SCM finished 0.481 m behind rigid contact and 0.913 m ahead of Bekker–Wong. SCM also measured the permanent rut depth after the wheels passed. The [three Gazebo Jetty runs](https://github.com/PastorD/lunar-gazebo/actions/runs/52947217399) show how the contact model affects one terrain realization. Field measurements would be needed to rank physical accuracy.
 
-**Rigid contact took the rover farthest east.** After 18 simulated seconds, SCM finished 0.489 m behind rigid contact and 1.050 m ahead of Bekker–Wong. SCM also predicted how much the surface stayed depressed after the wheels passed. These are measurements from [three Gazebo Jetty 10.8.0 runs](https://github.com/PastorD/lunar-gazebo/actions/runs/52519794038) on one terrain realization. They show how model choice affects this drive. Field measurements would be needed to rank physical accuracy.
-
-Each run started the same 865 kg rover facing east on the [Mons Mouton terrain](terrain.md), with no steering corrections. The wheels received a constant **0.86 m/s rim-speed command**. All three used the same NASA LOLA site 20 and regional elevation files, synthetic rocks and craters (seed 42), 2.4 m cleared launch radius, fast terrain mesh, lunar gravity of 1.62 m/s² and 1 ms physics step. Sensors were off. The terrain window moved once in each run, near 8 m east.
+Each run started the same 865 kg rover facing east on the [Mons Mouton terrain](terrain.md), with no steering corrections. The wheels received a constant **0.86 m/s rim-speed command**. All three used the [Product 104 A310 grid](terrain.md#site-selection-and-measured-elevation) and regional LOLA relief, cubic interpolation, synthetic rocks and craters (seed 42), a 2.4 m cleared launch radius, fast terrain mesh, lunar gravity of 1.62 m/s² and a 1 ms physics step. The rover can push [loose rocks](terrain.md#rock-contact-and-motion) in every mode. Sensors were off. The terrain window moved once in each run, near 8 m east.
 
 ### How far did the rover get?
 
 | Contact model | East at 5 s | East at 18 s | North at 18 s | Time from 2 to 10 m east | Mean east speed on that stretch |
 |---|---:|---:|---:|---:|---:|
-| Rigid | 3.836 m | 14.688 m | 0.520 m | 9.734 s | 0.822 m/s |
-| Bekker–Wong | 3.164 m | 13.149 m | 0.369 m | 10.550 s | 0.758 m/s |
-| SCM, 2 cm | 3.578 m | 14.199 m | 0.438 m | 9.919 s | 0.807 m/s |
+| Rigid | 3.828 m | 15.043 m | -0.055 m | 9.359 s | 0.855 m/s |
+| Bekker–Wong | 3.206 m | 13.649 m | 0.148 m | 10.160 s | 0.787 m/s |
+| SCM, 2 cm | 3.589 m | 14.562 m | 0.363 m | 9.643 s | 0.830 m/s |
 
 <!-- traverse-plot -->
 
-On the [interactive chart](https://pastord.github.io/lunar-gazebo/soil.html#how-far-did-the-rover-get), move the time slider to inspect each quarter-second. Switch to **Distance behind rim command** to see how the separation developed. At 18 s the commanded rim travel was 15.48 m. Subtracting the base's east coordinate gives a gap of 0.792 m for rigid, 2.331 m for Bekker–Wong and 1.281 m for SCM. Launch settling, climbing, changes in heading, obstacle contact and wheel slip can all contribute. This gap alone cannot measure tire slip.
+On the [interactive chart](https://pastord.github.io/lunar-gazebo/soil.html#how-far-did-the-rover-get), move the time slider to inspect each quarter-second. Switch to **Distance behind rim command** to see how the separation developed. At 18 s the commanded rim travel was 15.48 m. Subtracting the base's east coordinate gives a gap of 0.437 m for rigid, 1.831 m for Bekker–Wong and 0.918 m for SCM. Launch settling, climbing, changes in heading, obstacle contact and wheel slip can all contribute. This gap alone cannot measure tire slip.
 
 The table uses linear interpolation between consecutive poses in `motion.csv`. The 2–10 m interval excludes launch and compares the same eastward distance. We divide 8 m by the elapsed time between the base's first crossings of each boundary. Northward drift differs, so the wheels sample slightly different paths. The times measure simulated motion. For wall-clock solver costs, see [tests and measured cost](#tests-and-measured-cost).
 
 ### Wheel loads and ruts
 
-The deformable models provided nearly the same **mean vertical support** over the 8 m stretch. SCM's support varied more from sample to sample. Its median wheel intrusion was slightly smaller, yet the upper 5% of its readings began about 2 mm deeper.
+The deformable models provided nearly the same **mean vertical support** over the 8 m stretch. SCM's support varied more from sample to sample. The two median wheel intrusions agreed within 0.1 mm. At the 95th percentile, SCM predicted about 5.1 mm more intrusion.
 
 | Soil model | Six-wheel samples | Mean vertical support | Standard deviation of support | Median intrusion | 95th percentile intrusion |
 |---|---:|---:|---:|---:|---:|
-| Bekker–Wong | 209 | 1,337.7 N | 266.8 N | 17.25 mm | 23.37 mm |
-| SCM, 2 cm | 197 | 1,341.0 N | 358.6 N | 16.75 mm | 25.36 mm |
+| Bekker–Wong | 202 | 1,391.7 N | 116.5 N | 17.37 mm | 21.23 mm |
+| SCM, 2 cm | 192 | 1,384.3 N | 133.5 N | 17.28 mm | 26.36 mm |
 
 - **Vertical support** sums the six world-frame `fz` values at each timestamp in `forces.csv` while the base travelled from 2 to 10 m east. The table gives the sample mean and population standard deviation of these sums at roughly 20 Hz. The rover weighs 1,401.3 N. The soil plugin excludes rigid rock reactions, and the rover can accelerate vertically. Rigid contact uses Gazebo's own solver and supplies no equivalent soil log.
 - **Intrusion** pools the six individual wheel readings at every sampled time, including zeros. It includes elastic compression. Bekker–Wong uses a local tangent plane. SCM reports the greatest normal intrusion among compressed grid cells under each wheel. The two definitions differ on uneven ground.
 
-![Permanent SCM rut depths in millimetres along two wheel paths between 2 and 10 m east. Both bend north, with a gap in the left track near 3.1 m and in the right near 8.6 m.](images/scm-tracks.png)
+![Permanent SCM rut depths in millimetres from 2 to 10 m east. The deepest depression is in the left track near the end of the strip.](images/scm-tracks.png)
 
-**Only SCM retains permanent ruts.** The last `tracks.csv` snapshot contains 13,545 depressed cells whose centres lie between 2 m inclusive and 10 m exclusive. Across those 2 cm cells, the median permanent vertical depth was **12.06 mm**, the 95th percentile **18.59 mm**, and the deepest cell **28.53 mm**. Undisturbed ground is excluded. The map shows the contact solver's stored terrain after the rear wheels cleared the strip. This archived run had rendering disabled.
+**Only SCM retains permanent ruts.** The last `tracks.csv` snapshot contains 13,927 depressed cells whose centres lie between 2 m inclusive and 10 m exclusive. Across those 2 cm cells, the median permanent vertical depth was **11.85 mm**, the 95th percentile **17.32 mm**, and the deepest cell **33.03 mm**. Undisturbed ground is excluded. The map shows the contact solver's stored terrain after the rear wheels cleared the strip.
 
-The gaps at 3.00–3.26 m on the left and 8.48–8.74 m on the right also appear in the wheel data. All 20 left and 19 right wheel-centre samples in those ranges recorded zero active soil columns. The soil log alone cannot distinguish a wheel supported by a rock from a wheel in the air.
-
-### Running with loose rocks
-
-A [second set of Jetty drives](https://github.com/PastorD/lunar-gazebo/actions/runs/52571439492/job/162664299309) used cubic DEM sampling and the [new rock contacts](terrain.md#rock-contact-and-motion) at the same site, seed and speed. After 18 simulated seconds, the rover was 15.016 m east with rigid contact, 13.435 m with Bekker–Wong and 14.421 m with SCM. The archived chart above retains the original bilinear terrain and embedded stones. Both surface slopes and rock support changed between runs. The difference cannot be attributed to either change alone. The [controlled wheel drop](validation.md#rock-contact-test) isolates the effect of striking a loose stone.
+Both tracks have some permanent depression at each of the 400 eastward sample positions. The deepest cell lies 9.36 m east and 0.78 m north. Compare this with the [controlled crater crossing](#when-a-wheel-crosses-a-crater), where a wheel loses support, and the [wheel drop](validation.md#rock-contact-test), which isolates a strike on a loose stone.
 
 ### Reproduce the comparison
 
-Download the [raw simulation logs and scene settings](results/soil-traverse.zip) or [derived measurements and time series](results/soil-traverse.json). The archive contains the original motion logs, configuration and DEM checksums for all three runs, both soft-contact force logs and the SCM track snapshot. To recalculate from the checked-in logs, run the following from the repository root. The optional map uses DejaVu Sans (`fonts-dejavu-core` on Ubuntu).
+Download the [simulation logs and scene settings](results/soil-traverse.zip) or [derived measurements and time series](results/soil-traverse.json). The ZIP contains motion logs, configuration and DEM checksums for all three models, both soft-contact force logs and the SCM track snapshot. The `repeat/` directory holds a second set with the same settings. Recalculate both from the repository root. The optional map uses DejaVu Sans (`fonts-dejavu-core` on Ubuntu).
 
 ```bash
 uv run --locked python -m zipfile -e docs/results/soil-traverse.zip output/reference
 uv run --locked python -m tools.compare_soil output/reference \
   --out output/reference.json --map output/reference.png
+uv run --locked python -m tools.compare_soil output/reference/repeat \
+  --out output/repeat.json
 ```
 
-For fresh runs, [build the Jetty plugins](#using-the-gazebo-systems) first. Both archived comparisons used Product 78 site 20. New runs use [Product 104 region A310](terrain.md#site-selection-and-measured-elevation) and cubic interpolation. The new elevations can change local slopes and wheel paths even at the same seed. The [drive test](../tools/ci_smoke.py) runs in CI and writes one directory per model. The analysis checks the configurations, DEM checksums, time coverage and six-wheel sample groups before comparing them.
+To run the experiment yourself, [build the Jetty plugins](#using-the-gazebo-systems) first. The [drive test](../tools/ci_smoke.py) runs in CI and writes one directory per model. The analysis checks the configurations, DEM checksums, time coverage and six-wheel sample groups before comparing them.
 
 ```bash
 uv run --locked python -m tools.ci_smoke drive
@@ -122,7 +118,7 @@ uv run --locked python -m tools.compare_soil output/ci \
   --out output/rerun.json --map output/rerun.png
 ```
 
-**Repeatability.** A [second CI run](https://github.com/PastorD/lunar-gazebo/actions/runs/52521295889) with the same settings reached 14.706 m east for rigid, 13.163 m for Bekker–Wong and 14.217 m for SCM at 18 s. All three endpoints were within 2 cm of the first run, and the 2–10 m speeds agreed to three decimal places. The [second time series](results/soil-repeat.json) checks repeatability on this terrain. Repeat across seeds, slopes and wheel commands before drawing conclusions about another route.
+**Repeatability.** A [second CI run](https://github.com/PastorD/lunar-gazebo/actions/runs/52873745549) reached 15.022 m east for rigid, 13.642 m for Bekker–Wong and 14.552 m for SCM at 18 s. The largest difference between the two runs was 21.3 mm in the eastward endpoint and 1.6 mm/s in mean east speed over the 2–10 m stretch, both for rigid contact. These differences describe [this pair of trials](results/soil-repeat.json) only. Establish tolerances for your application by repeating drives across terrain seeds, slopes and wheel commands.
 
 ## Using the Gazebo systems
 
@@ -166,7 +162,7 @@ Use mask 1 on a custom rover's collision geometry in soft modes. The default unf
 
 - **soil.bin** contains an ASCII header `nx ny x0 y0 spacing` followed by a newline and little-endian float32 world elevations in meters. Samples start at the southwest corner, with x advancing fastest and y increasing between rows. Bilinear interpolation supplies elevation and slope. This raster is undeformed ground. The terrain generator atomically replaces the file when moving the window. The plugin checks its modification time every 0.1 simulated seconds and retains the last valid data after a bad update. Outside the raster there is no support. Keep the terrain updater ahead of the rover.
 - **forces.csv** records each wheel center in meters, force in N, torque in N·m, maximum normal intrusion below the original terrain and active sample count at about 20 Hz. In the arc model the count is the number of quadrature points. In SCM it is the number of compressed columns.
-- **tracks.csv** is an atomic snapshot of `x,y,depth` in meters at roughly 2 Hz. Depth is the **permanent vertical depression** after elastic rebound. The grid remains fixed to world coordinates when the input window moves. A simulator reset clears the map. The model keeps previously contacted cells in memory for the duration of a run. Memory and the cost of writing full snapshots increase with traversed area. Omit the `tracks` tag to disable CSV export.
+- **tracks.csv** is an atomic snapshot of `x,y,depth` in meters at roughly 2 Hz. Depth is the **permanent vertical depression** after elastic rebound. The grid remains fixed to world coordinates when the input window moves. A simulator reset clears the map. The model keeps contacted cells in memory for the duration of a run. Memory and the cost of writing full snapshots increase with traversed area. Omit the `tracks` tag to disable CSV export.
 - **deformation.bin** carries changed SCM state to the live bridge up to five times per simulated second. The plugin atomically replaces the whole snapshot. The header contains `LSCM0001`, float64 cell pitch in meters and float64 simulation time in seconds. Each little-endian record contains two signed int32 world grid indices and a float32 permanent depth in meters. Cell centers are at `(ix × pitch, iy × pitch)`. An empty field clears the geometry. The live launcher configures the `deformation` tag independently of CSV output.
 - **rocker.csv** records the left and right rocker angles, their sum in radians and the commanded torque on each joint at about 20 Hz. All telemetry paths are optional. Start with a clean output directory when changing modes.
 

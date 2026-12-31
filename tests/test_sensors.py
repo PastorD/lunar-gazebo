@@ -10,11 +10,21 @@ import numpy as np
 import pytest
 
 from lunar_sim import dem
+from lunar_sim.cli import main
 from lunar_sim.photometry import MODELS
 from lunar_sim.render import RaySensors, camera_rays, display, scan_rays, snapshot
 from lunar_sim.rover import CAMERAS
 from lunar_sim.terrain import Mesh
 from lunar_sim.world import Config, Scene
+
+
+@pytest.mark.parametrize("flag", ["--until", "--timeout", "--photo-hz", "--clear-radius"])
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_nonfinite_run_controls(monkeypatch, flag, value):
+    monkeypatch.setattr("sys.argv", ["lunar", "run", flag, value])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
 
 
 def test_pinhole_enu_and_subpixels():

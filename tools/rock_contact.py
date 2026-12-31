@@ -79,7 +79,7 @@ def run(out, cache):
         path = drop_world(scene)
         rows = []
 
-        def capture(msg):
+        def capture(msg, rows=rows):
             poses = {p.name: p.position for p in msg.pose}
             if {"loose_7", "loose_6", "fixed", "strike", "bare"} <= poses.keys():
                 t = msg.header.stamp
@@ -87,10 +87,13 @@ def run(out, cache):
                              poses["fixed"].z, poses["strike"].z, poses["bare"].z))
 
         topic = f"/world/drop_{mode}/dynamic_pose/info"
-        assert node.subscribe(Pose_V, topic, capture)
-        subprocess.run(["gz", "sim", "-s", "-r", "--iterations", "3000", str(path)],
-                       timeout=45, check=True)
-        node.unsubscribe(topic)
+        if not node.subscribe(Pose_V, topic, capture):
+            raise RuntimeError(f"Cannot subscribe to {topic}")
+        try:
+            subprocess.run(["gz", "sim", "-s", "-r", "--iterations", "3000", str(path)],
+                           timeout=45, check=True)
+        finally:
+            node.unsubscribe(topic)
         assert rows and rows[-1][0] > 2.5, (mode, len(rows), rows[-1:])
         t, x, control, fixed, strike, bare = np.asarray(rows).T
         dx = x - scene.loose_rocks["loose_7"].pose[0, 3]

@@ -1,8 +1,10 @@
 """Generate, drive or ray trace a lunar site."""
 
 import argparse
+from math import isfinite
 from pathlib import Path
 
+from . import __version__
 from .dem import SITES
 from .photometry import MODELS
 from .rover import CAMERAS
@@ -78,6 +80,7 @@ def parser():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
+    p.add_argument("--version", action="version", version=f"lunar-gazebo {__version__}")
     p.add_argument("action", choices=["build", "run", "snapshot"])
     add_world_options(p)
     p.add_argument("--compare", action="store_true", help="output every model in a single snapshot")
@@ -145,7 +148,8 @@ def main():
         p.error("--compare requires snapshot")
     if a.physics_only and (a.record or a.action == "snapshot"):
         p.error("sensors required for recording and snapshots")
-    if a.disc_samples < 1 or min(a.clear_radius, a.until, a.timeout, a.photo_hz) < 0:
+    controls = (a.clear_radius, a.until, a.timeout, a.photo_hz)
+    if a.disc_samples < 1 or not all(isfinite(x) and x >= 0 for x in controls):
         p.error("invalid sample count, spawn radius, rate or duration")
     cfg = world_config(a, sensors=not a.physics_only, live=a.action == "run")
     lat, lon = cfg.lat, cfg.lon

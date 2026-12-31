@@ -37,11 +37,13 @@ class Specimen(Terrain):
     """Keep normal meshing, textures, diffusion and ejecta, isolate one source."""
 
     def __init__(self, feature, centre):
-        super().__init__(lambda x, y: np.zeros_like(x), seed=42, roughness=0, clear_radius=0)
+        super().__init__(
+            lambda x, y: np.zeros(np.broadcast(x, y).shape), seed=42, roughness=0, clear_radius=0
+        )
         self.feature = feature
         self.centre = centre
 
-    def _nearby(self, *args, **kwargs):
+    def _nearby(self, *_args, **_kwargs):
         if isinstance(self.feature, Crater):
             yield self.feature
 
@@ -217,7 +219,7 @@ def capture(file):
 
     images = deque(maxlen=3)
     node = Node()
-    if not node.subscribe(GazeboImage, "/feature/image", lambda frame: images.append(frame)):
+    if not node.subscribe(GazeboImage, "/feature/image", images.append):
         raise RuntimeError("Cannot subscribe to /feature/image")
     proc = subprocess.Popen(
         ["gz", "sim", "-s", "-r", "--headless-rendering", str(file)], start_new_session=True

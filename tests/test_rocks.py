@@ -175,7 +175,12 @@ def test_os1_recast_restores_displaced_stone(make_scene, tmp_path, monkeypatch):
     compare_os1.compare(tmp_path)
     with np.load(tmp_path / "os1_residuals.npz") as result:
         np.testing.assert_allclose(result["reference_m"], after, equal_nan=True)
-    meta["dem_sources"] = {"test": "older"}
+    with np.load(tmp_path / "os1_gazebo.npz") as record:
+        incomplete = {key: record[key] for key in record.files if key != "world_from_base"}
+    np.savez(tmp_path / "os1_gazebo.npz", **incomplete)
+    with pytest.raises(ValueError, match="world_from_base"):
+        compare_os1.compare(tmp_path)
+    meta["dem_sources"] = {"test": "other-grid"}
     (tmp_path / "scene.json").write_text(json.dumps(meta, default=str))
     with pytest.raises(ValueError, match="DEM sources differ"):
         compare_os1.compare(tmp_path)

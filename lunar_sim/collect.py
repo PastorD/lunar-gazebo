@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 from rosbags.rosbag2 import Reader
 
+from . import __version__
 from .bags import Bag
 from .dem import SITES
 from .drive_state import generate_motion
@@ -228,7 +229,7 @@ class Survey:
     def record(self, i):
         cfg, scene = self.cfg, self.scene
         with np.load(self.out / "paths.npz") as data:
-            route = {k: data[f"{k}_{i}"] for k in ("x", "y", "s", "z", "heading", "curvature")}
+            route = {k: data[f"{k}_{i}"] for k in ("x", "y", "s", "heading", "curvature")}
         dest = self.out / f"route_{i:03d}"
         motion = generate_motion(route, scene.terrain, scene.rover, cfg.speed_mps, cfg.motion_hz)
         distance = 0.0
@@ -313,7 +314,7 @@ def run(cfg, out, cache, workers=1, resume=False, plan_only=False):
     scene = _scene(cfg, out, cache)
     if resume:
         meta = json.loads((out / "plan.json").read_text())
-        # Earlier plans always used facet visibility.
+        # A missing shadow mode means per-facet visibility, even when resuming.
         meta["config"].setdefault("rock_shadows", "facet")
         if (
             meta["config"] != json.loads(json.dumps(asdict(cfg)))
@@ -357,6 +358,7 @@ def run(cfg, out, cache, workers=1, resume=False, plan_only=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"lunar-gazebo {__version__}")
     parser.add_argument("--config", type=Path, help="Campaign TOML file")
     parser.add_argument("--out", type=Path, default=Path("output/trajectories"))
     parser.add_argument(

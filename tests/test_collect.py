@@ -51,7 +51,7 @@ def test_collect(tmp_path, monkeypatch):
         collect()
     with pytest.raises(ValueError, match="unchanged"):
         run(replace(cfg, waypoint_seed=3), out, tmp_path, resume=True)
-    # A legacy plan can only be resumed with per-facet rock shadows.
+    # An omitted shadow mode must never silently select ground masking.
     del plan["config"]["rock_shadows"]
     (out / "plan.json").write_text(json.dumps(plan))
     with pytest.raises(ValueError, match="unchanged"):

@@ -45,16 +45,17 @@ Gold dots mark the defaults for `lunar run`. Select the diagram to see it at ful
 
 [Compare three 18-second drives at Mons Mouton](https://pastord.github.io/lunar-gazebo/soil.html#mons-mouton-traverse). Explore eastward progress, lateral drift, wheel loads and permanent rut depths, or [download the Gazebo logs](docs/results/soil-traverse.zip).
 
-The Gazebo viewport and native cameras use **OGRE 2 PBR**. The photometric cameras run in a separate CPU ray tracer at the simulated head pose. Switch the model on the latter with `--model`. Linear I/F, display images and a matching geometric OS1 cloud are available over Gazebo Transport. No ROS installation is required.
+The Gazebo viewport and native cameras use **OGRE 2 PBR**. The photometric cameras use Embree for CPU ray tracing at the simulated head pose. Choose the reflectance law with `--model` and CPU or GPU shading with `--backend`. Linear I/F, display images and a matching geometric OS1 cloud are available over Gazebo Transport. No ROS installation is required.
 
 ## Install on Ubuntu 24.04 x86-64
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). Run these commands from the simulator checkout. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). For a reproducible installation, clone the release with `git clone --branch v0.1.0 https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
 
 ```bash
 sudo apt update
 sudo apt install gz-jetty build-essential cmake python3-dev libegl1 libgl1-mesa-dri
 uv sync --locked --python /usr/bin/python3
+uv run --locked lunar --version
 uv run --locked python -c 'import lunar_sim.live'
 uv run --locked cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DPython3_EXECUTABLE="$(uv run --locked python -c 'import sys; print(sys.executable)')"
@@ -98,7 +99,7 @@ ros2 bag play output/survey/route_001/bag
 
 [![Gazebo Jetty receives drive commands, updates the six-wheel rover and supplies native sensors at 10 Hz and a separate terrain ray tracer at a target of 1 Hz.](docs/images/module-core.svg)](docs/images/module-core.svg)
 
-From the repository root, try one command at a time. The first run downloads roughly 110 MiB of regional data plus 39–68 MiB where a fine site is available. Reuse the cache at `~/.cache/lunar-gazebo` or set `--cache`. Use a separate output directory per experiment.
+From the repository root, try one command at a time. The first run downloads roughly 110 MiB of regional data plus 16–70 MiB where a fine grid is available. Mons Mouton needs about 16 MiB for its A310 grid. Reuse the cache at `~/.cache/lunar-gazebo` or set `--cache`. Use a separate output directory per experiment.
 
 ```bash
 # Interactive drive. The rover starts facing east at a commanded rim speed of 0.18 m/s.
@@ -124,16 +125,16 @@ uv run --locked lunar run --headless --physics-only --soil bekker-wong --quality
 
 - Choose `--site mouton`, `pole`, `shackleton`, `connecting`, `gerlache`, `malapert`, `nobile` or `cabeus`. Custom coordinates cover 80.2°S to 90°S, east-positive longitude ±180°. Local axes are east, north and up. `--yaw` is in degrees counterclockwise from east.
 - `--hour 14 --season 270` selects afternoon in southern summer. Local noon is 12 on a 24-part lunar day. Season is solar longitude in degrees. The Sun is fixed during a run. The analytical model omits libration and UTC ephemerides. A dark scene can be correct. Inspect the ridge and Sun angles in `scene.json`.
-- The [site origin](docs/terrain.md#site-selection-and-measured-elevation) selects a 5 m shape-from-shading elevation model from Product 104 when covered. Both elevation grids use [cubic interpolation](docs/terrain.md#projection-interpolation-and-curvature). Existing Product 78 files are ignored. Rebuild worlds and start a fresh trajectory directory when switching elevation sources.
+- The [site origin](docs/terrain.md#site-selection-and-measured-elevation) selects a 5 m shape-from-shading elevation model from Product 104 when covered. Both elevation grids use [cubic interpolation](docs/terrain.md#projection-interpolation-and-curvature).
 - `--radius-km 80` sets the regional radius, adjustable from 1 to 150 km. `horizon.csv` contains 720 DEM horizon samples from 2 m above the site. Check the coverage flags near raster edges. `--regional-only` uses just the 80 m grid.
 - `--quality fast`, `standard` and `fine` give 12.5, 6.25 and 2.5 cm inner mesh spacing. The finest detail is synthetic. `--seed 42` fixes the initial feature locations. A 2.4 m level launch area helps initialize the suspension. Use `--clear-radius 0` for untouched relief.
-- [Rock collisions](docs/terrain.md#rock-contact-and-motion) work in every soil mode. Wheels can push or tip loose rocks under 25 cm across. Larger rocks stay embedded. Live runs activate individual bodies near the rover. Rebuild existing worlds to use the new collision geometry.
+- [Rock collisions](docs/terrain.md#rock-contact-and-motion) work in every soil mode. Wheels can push or tip loose rocks under 25 cm across. Larger rocks stay embedded. Live runs activate individual bodies near the rover.
 - `--cameras left|stereo|all` selects one camera, the 40 cm stereo pair or both pairs. Choose `--width 320` for a smoke test. `--aa 2` traces four subpixels per pixel, and `--disc-samples 7` integrates seven solar directions per hit. These choices multiply CPU work.
 - [Rock shadows](docs/photometry.md#rock-shadows) test sunlight at each camera hit by default. Add `--rock-shadows ground` to the photometric camera or trajectory collector to keep rock surfaces dark over shadowed terrain. This optional approximation also affects linear I/F.
 
 ### CPU and GPU photometry
 
-Use `--backend cpu` for NumPy, `--backend gpu` for hardware OpenGL 4.3 compute through EGL, or `--backend gl` to allow a software driver. The selected shader evaluates the six reflectance laws on visible surface samples. Embree still traces primary and shadow rays on CPU. The native Gazebo view uses OGRE 2. A shader timing excludes ray tracing and sensor I/O.
+Use `--backend cpu` for NumPy, `--backend gpu` for hardware OpenGL 4.3 compute through EGL, or `--backend gl` to allow a software driver. The selected shader evaluates the six reflectance laws on visible surface samples. Embree traces primary and shadow rays on the CPU. The native Gazebo view uses OGRE 2. A shader timing excludes ray tracing and sensor I/O.
 
 ```bash
 uv run --locked lunar snapshot --site mouton --backend gpu --compare --cameras left --out output/gpu
@@ -174,12 +175,12 @@ The default drive commands 0.8 m/s wheel speed on the seeded Mons Mouton site. E
 | `full` (default) | Adds the photometric cameras and their matching geometric OS1 scan at `--photo-hz` |
 | `sweep` | Runs all four workloads and compares adjacent levels within each repeat and soil |
 
-Use `--soil rigid`, `--soil bekker-wong` or `--soil scm` (default). Combining `--all-soils` and `--profile sweep` runs **12 drives per repeat**. Select the same `--backend`, `--model`, `--aa`, `--disc-samples` and other scene flags as for a live run. The GUI, ROS bridge and recording to disk are outside this benchmark.
+Use `--soil rigid`, `--soil bekker-wong` or `--soil scm` (default). Combining `--all-soils` and `--profile sweep` runs **12 drives per repeat**. Select the same `--backend`, `--model`, `--aa`, `--disc-samples` and other scene flags as for a live run. The benchmark excludes the GUI, ROS bridge and sensor recording. Timing and motion logs remain enabled.
 
 Open `report.md` in the printed output directory. It includes medians and the 25th–75th percentile range. `summary.json` contains the machine, settings and individual measurements. `trials.csv` has one row per drive. Each drive directory keeps the pose trace, raw plugin timers, scene metadata and log. Choose an empty output directory for each experiment.
 
 - **End-to-end cost** comes from paired differences in wall milliseconds per simulated second. The soil comparison uses rigid contact as its baseline and includes the effect of SCM surface updates. A negative difference can occur with noise or overlapping work. Increase the duration and repeats when the spread is large.
-- **Stage timings overlap.** The server timer covers early PreUpdate through entry to PostUpdate, including rocker coupling and the soil plugin. Wheel contact solves are nested inside the soil timer. Rigid contact is handled by the physics engine. The timing files group server and soil work into 20 ms simulated intervals by their end time.
+- **Stage timings overlap.** The server timer covers early PreUpdate through entry to PostUpdate, including rocker coupling and the soil plugin. Wheel contact solves are nested inside the soil timer. Rigid contact is handled by the physics engine. The timing files group server and soil work into intervals of 20 simulated milliseconds by end time.
 - **Native rendering** covers the shared OGRE 2 sensor pass on Jetty 10.8 or newer. The sweep separates the effect of adding cameras to lidar. Python timers measure terrain refresh, masking, scene construction, geometric lidar, each photometric camera and its ray tracing, materials, shadows, shading and publication. They measure elapsed time, including waits. They do not measure GPU kernel time.
 - **Terrain coverage** depends on actual motion. A short drive can update SCM tracks without rolling the terrain window. Use a longer drive to include tile replacements and check the reported roll count.
 
@@ -244,11 +245,9 @@ For offline use, download the **lunar-field-guide** artifact from a successful [
 ```bash
 uv run --locked python -m tools.site --portable build/Lunar-Gazebo-Field-Guide.html
 uv run --locked python -m http.server 8000 --directory build/site --bind 127.0.0.1
-# Regenerate all screenshots after changing the renderer
-uv run --locked python -m tools.gallery
 ```
 
-Open [the local gallery](http://127.0.0.1:8000/) or open `build/site/index.html` offline. CI checks the gallery images, links and numerical results. The [simulator workflow](.github/workflows/ci.yml) runs CPU and shader tests, downloads verified DEMs and exercises Jetty through ROS 2. Its optional hardware benchmark targets a registered Linux runner labeled `gpu` on a manual main-branch run.
+To render the gallery inputs from the DEMs, run `uv run --locked python -m tools.gallery` before building the site. Open [the local gallery](http://127.0.0.1:8000/) or open `build/site/index.html` offline. CI checks the gallery images, links and numerical results. The [simulator workflow](.github/workflows/ci.yml) runs CPU and shader tests, downloads verified DEMs and exercises Jetty through ROS 2. Its optional hardware benchmark targets a registered Linux runner labeled `gpu` on a manual main-branch run.
 
 The [coverage report](https://github.com/PastorD/lunar-gazebo/blob/badges/coverage.md) measures Python lines in `lunar_sim` exercised by the `models` job. Gazebo integration tests, C++ plugins and browser code are outside this percentage. To reproduce it locally, run `uv run --locked coverage run --source=lunar_sim -m pytest` followed by `uv run --locked coverage report --precision=2` with `LUNAR_DEM_CACHE` unset.
 

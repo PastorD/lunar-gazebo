@@ -1,4 +1,4 @@
-"""ROS 2 Float64 command relay for Jetty on Noble, without a second simulator install."""
+"""Relay ROS 2 Float64 commands to Gazebo Jetty with a wheel-speed watchdog."""
 
 import sys
 import time
@@ -6,6 +6,8 @@ from math import isfinite
 from pathlib import Path
 
 import yaml
+
+WHEEL_TIMEOUT_S = 0.75
 
 
 def bindings():
@@ -41,14 +43,14 @@ def main():
 
     def stop_if_idle():
         nonlocal last_drive
-        if last_drive is not None and time.monotonic() - last_drive > 0.75:
+        if last_drive is not None and time.monotonic() - last_drive > WHEEL_TIMEOUT_S:
             pubs[wheel].publish(Double(data=0.0))
             last_drive = None
 
     for topic in pubs:
         node.create_subscription(Float64, topic, lambda msg, t=topic: forward(msg, t), 1)
     node.create_timer(0.1, stop_if_idle)
-    node.get_logger().info("Lunar command bridge ready. Wheel watchdog is 0.75 seconds.")
+    node.get_logger().info(f"Lunar command bridge ready. Wheel watchdog is {WHEEL_TIMEOUT_S} seconds.")
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

@@ -7,6 +7,7 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
+from lunar_sim import dem
 from tools.compare_soil import MODES, compare, first_crossing, reactions
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -36,21 +37,30 @@ def test_published_soil_data(tmp_path):
     assert actual["dem_sources"] == published["dem_sources"]
     assert actual["sector_m"] == published["sector_m"] == [2, 10]
     repeat = json.loads((DOCS / "results/soil-repeat.json").read_text())
-    assert actual["config"] == repeat["config"]
-    assert actual["dem_sources"] == repeat["dem_sources"]
+    region = dem.FINE["A310"]
+    assert actual["dem_sources"] == {
+        dem.BASE: dem.BASE_SHA,
+        f"{region.url}#A310_GLDELEV_005.tif": region.sha256,
+    }
+    repeated = compare(tmp_path / "repeat")
+    for key in ("config", "sector_m", "dem_sources"):
+        assert repeated[key] == repeat[key] == actual[key]
     doc = (DOCS / "soil.md").read_text()
+    endpoints, speeds = {}, {}
     for mode in MODES:
         row = actual["models"][mode]
-        saved = published["models"][mode]
         assert ("contact" in row) == (mode != "rigid")
         assert ("tracks" in row) == (mode == "scm")
-        assert row.keys() == saved.keys()
-        for key, value in row.items():
-            assert saved[key] == pytest.approx(value, rel=1e-10)
-        second = repeat["models"][mode]
-        assert abs(second["east_m"][-1] - row["east_m"][-1]) < 0.02
+        for measured, report in ((actual, published), (repeated, repeat)):
+            run = measured["models"][mode]
+            saved = report["models"][mode]
+            assert run.keys() == saved.keys()
+            for key, value in run.items():
+                assert saved[key] == pytest.approx(value, rel=1e-10)
+        second = repeated["models"][mode]
+        endpoints[mode] = abs(second["east_m"][-1] - row["east_m"][-1])
+        speeds[mode] = abs(second["sector_speed_m_s"] - row["sector_speed_m_s"])
         assert f"{second['east_m'][-1]:.3f} m" in doc
-        assert round(second["sector_speed_m_s"], 3) == round(row["sector_speed_m_s"], 3)
         name = {"rigid": "Rigid", "bekker-wong": "Bekker–Wong", "scm": "SCM, 2 cm"}[mode]
         dt = row["exit_s"] - row["entry_s"]
         at_5s = row["time_s"].index(5)
@@ -64,6 +74,10 @@ def test_published_soil_data(tmp_path):
                 f"| {name} | {c['frames']} | {c['mean_fz_N']:,.1f} N | {c['std_fz_N']:.1f} N | "
                 f"{c['median_intrusion_mm']:.2f} mm | {c['p95_intrusion_mm']:.2f} mm |"
             ) in doc
+    # Verify both reported maxima against the two independent sets of telemetry.
+    assert max(endpoints, key=endpoints.get) == max(speeds, key=speeds.get) == "rigid"
+    assert f"{1000 * max(endpoints.values()):.1f} mm in the eastward endpoint" in doc
+    assert f"{1000 * max(speeds.values()):.1f} mm/s in mean east speed" in doc
     track = actual["models"]["scm"]["tracks"]
     assert f"{track['cells']:,} depressed cells" in doc
     for statistic in ("median_depth_mm", "p95_depth_mm", "peak_depth_mm"):

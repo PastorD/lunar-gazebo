@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lunar-gazebo"
 version = "0.1.0"
-description = "LOLA terrain, soil systems and photometric rover sensors for Gazebo Jetty"
+description = "Lunar polar terrain, wheel–soil contact and photometric rover sensors for Gazebo Jetty"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE.md"]
@@ -18,6 +19,11 @@ dependencies = [
     "moderngl>=5.12",
     "rosbags>=0.11.11,<0.12",
 ]
+
+[project.urls]
+Repository = "https://github.com/PastorD/lunar-gazebo"
+Documentation = "https://pastord.github.io/lunar-gazebo/"
+Issues = "https://github.com/PastorD/lunar-gazebo/issues"
 
 [dependency-groups]
 test = [

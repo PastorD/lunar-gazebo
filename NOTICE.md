@@ -1,6 +1,6 @@
 # Lunar Gazebo
 
-The original simulator software is licensed under the [Apache License, Version 2.0](LICENSE).
+The simulator software is licensed under the [Apache License, Version 2.0](LICENSE).
 Third-party software, elevation data and reference images retain their own terms and credits.
 
 ## Data and attribution
@@ -14,7 +14,7 @@ Local elevations come from [NASA Goddard PGDA Product 104](https://pgda.gsfc.nas
 - S. Bertone, T. E. McKenna, M. K. Barker, E. Mazarico, R. A. Beyer and N. Petro (2026), [Enhanced Topography Models for Selected Lunar South Pole Regions with Shape-from-Shading](https://doi.org/10.3847/PSJ/ae5b70), *The Planetary Science Journal* 7, 118.
 - Bertone et al. (2025), [archived geospatial products](https://doi.org/10.5281/zenodo.17954508), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-The [PDS Geosciences Node](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) distributes the regional NASA LRO/LOLA grid. The archived Mons Mouton sensor and soil experiments used the [PGDA Product 78](https://pgda.gsfc.nasa.gov/products/78) fine grid. [Terrain sources and image comparison](docs/terrain.md) credit the ISRO Chandrayaan-3 Pragyan reference frames, which remain external. No agency endorsement is implied.
+The [PDS Geosciences Node](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/polar/img/ldem_80s_80m.img) distributes the regional NASA LRO/LOLA grid. [Terrain sources and image comparison](docs/terrain.md) credit the ISRO Chandrayaan-3 Pragyan reference frames, which remain external. No agency endorsement is implied.
 
 Model references and third-party software terms are listed in the [simulator comparison](docs/comparison.md), [photometry](docs/photometry.md) and [soil](docs/soil.md) notes.
 

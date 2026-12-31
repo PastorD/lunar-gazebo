@@ -122,9 +122,8 @@ class Planner:
         ]
         self.hazards = np.vstack((self.rocks, self.craters))
 
-        # Build once across the batch. The Gaussian scale is 0.325 m in both
-        # directions, as in the original traverse cost. Sample in strips to
-        # limit DEM workspace and avoid seam artefacts by filtering afterwards.
+        # Sample in strips to bound DEM memory, then smooth the complete grid
+        # with a 0.325 m Gaussian in both directions to avoid strip seams.
         self.origin = self.lo - 2
         x, y = [np.arange(a, b + 2 + DY, DY) for a, b in zip(self.origin, self.hi)]
         z = np.empty((len(x), len(y)))

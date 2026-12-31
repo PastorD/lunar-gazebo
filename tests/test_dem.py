@@ -97,8 +97,7 @@ def test_curved_relief_across_sample_and_block_boundaries(polar_grid, fine):
     else:
         d.grid = np.lib.stride_tricks.sliding_window_view((2 * line).astype("<i2"), width)
 
-    # Bilinear reconstruction would recover the knots but miss the
-    # fractional heights and introduce a slope jump of 2 per pixel.
+    # Check fractional heights and slope continuity across pixel boundaries.
     offsets = np.array([-1, -0.5, 0, 0.25, 1])
     u, v = offsets, offsets[:, None]
     np.testing.assert_allclose(
@@ -224,7 +223,7 @@ def reference(grid, u, v):
 
 
 def test_regional_only(offline_cache):
-    # The exact pole had a Product 78 patch, but is outside Product 104.
+    # The exact pole lies outside Product 104. At Mouton the regional grid is optional.
     for site, fine in (("pole", True), ("mouton", False)):
         d = dem.PolarDEM(*dem.SITES[site], offline_cache, fine=fine)
         assert d.site is None

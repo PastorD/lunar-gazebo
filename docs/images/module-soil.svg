@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="1200" height="848" viewBox="0 0 1200 848" role="img" aria-labelledby="title description">
   <title id="title">Lunar Gazebo · Terramechanics</title>
-  <desc id="description">Each wheel uses one of three support models. Rigid contact uses the terrain mesh. Bekker–Wong integrates pressure and shear over an arc. SCM stores plastic deformation in a world grid. The lower bars show eastward progress after 18 simulated seconds on archived Mons Mouton terrain.</desc>
+  <desc id="description">Each wheel uses one of three support models. Rigid contact uses the terrain mesh. Bekker–Wong integrates pressure and shear over an arc. SCM stores plastic deformation in a world grid. The lower bars show eastward progress after 18 simulated seconds at Mons Mouton.</desc>
   <defs>
     <style>
       text { font-family: Arial, "Liberation Sans", sans-serif; font-size: 24px; fill: #eaf0f3 }
@@ -148,20 +148,20 @@
   <text x="826" y="527" class="hint" text-anchor="start">Use for repeated passes</text>
   <rect x="32" y="578" width="1136" height="183" rx="14" fill="#131f2a" stroke="#3b5062"/>
   <text x="54" y="617" class="head" text-anchor="start">Eastward progress after 18 s</text>
-  <text x="1141" y="617" class="hint" text-anchor="end">Mons Mouton  ·  archived Product 78 run</text>
+  <text x="1141" y="617" class="hint" text-anchor="end">Mons Mouton  ·  PGDA 104, region A310</text>
   <!-- Endpoint east coordinates from docs/results/soil-traverse.json. Bars start at zero. -->
   <text x="55" y="659" class="hint" text-anchor="start">Rigid</text>
   <rect x="260" y="645" width="730" height="12" rx="4" fill="#273b4d" stroke="none"/>
-  <rect x="260" y="645" width="670.14" height="12" rx="4" fill="#ffca80" stroke="none"/>
-  <text x="1142" y="659" class="strong" text-anchor="end">14.688 m</text>
+  <rect x="260" y="645" width="686.35" height="12" rx="4" fill="#ffca80" stroke="none"/>
+  <text x="1142" y="659" class="strong" text-anchor="end">15.043 m</text>
   <text x="55" y="696" class="hint" text-anchor="start">Bekker–Wong</text>
   <rect x="260" y="682" width="730" height="12" rx="4" fill="#273b4d" stroke="none"/>
-  <rect x="260" y="682" width="599.93" height="12" rx="4" fill="#96beed" stroke="none"/>
-  <text x="1142" y="696" class="strong" text-anchor="end">13.149 m</text>
+  <rect x="260" y="682" width="622.73" height="12" rx="4" fill="#96beed" stroke="none"/>
+  <text x="1142" y="696" class="strong" text-anchor="end">13.649 m</text>
   <text x="55" y="733" class="hint" text-anchor="start">SCM</text>
   <rect x="260" y="719" width="730" height="12" rx="4" fill="#273b4d" stroke="none"/>
-  <rect x="260" y="719" width="647.82" height="12" rx="4" fill="#92dfd5" stroke="none"/>
-  <text x="1142" y="733" class="strong" text-anchor="end">14.199 m</text>
+  <rect x="260" y="719" width="664.39" height="12" rx="4" fill="#92dfd5" stroke="none"/>
+  <text x="1142" y="733" class="strong" text-anchor="end">14.562 m</text>
   <path d="M32 782L1168 782" fill="none" stroke="#3b5062" stroke-width="1.5"/>
   <text x="33" y="822" class="strong" text-anchor="start">Rocks collide in every mode.</text>
   <text x="1165" y="822" class="hint" text-anchor="end">SCM ruts affect contact, the viewport and sensor images.</text>

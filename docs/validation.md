@@ -1,6 +1,6 @@
 # Validation and reproduction
 
-These runs used the built-in six-wheel rocker–bogie rover at Mons Mouton, with Gazebo Jetty 10.8.0, DART physics, EGL software rendering, Python 3.12 and Gazebo Transport through loopback Zenoh. The headless server used Ubuntu Noble packages on Linux. All times in the sensor and motion tables are simulation seconds. Asynchronous workers can finish on slightly different frames when the tests are repeated.
+The [Jetty integration run](https://github.com/PastorD/lunar-gazebo/actions/runs/52947217399) exercises the built-in six-wheel rocker–bogie rover at Mons Mouton on Ubuntu 24.04 with Gazebo Jetty 10.8.0, DART physics, Mesa llvmpipe and Python 3.12.3. All times in the sensor and motion tables are simulation seconds. Asynchronous workers can finish on slightly different frames when the tests are repeated.
 
 ## Reproduce the cover image
 
@@ -15,111 +15,85 @@ uv run --locked python -m tools.gallery --out output/gallery
 
 The left camera looks east with 10° downward pitch. The [gallery script](../tools/gallery.py) records the view, illumination, seed and DEM source grid of each scene in `gallery.json`. All images use the initial head pose before suspension settling. Regional elevations are measured. Individual nearby rocks and small craters are synthetic.
 
-At Mons Mouton the Sun is 5.505° above horizontal at azimuth 329.86° for this exposure. All three runs had complete 80 km horizon coverage. Compare `datum_m`, `ridge_deg` and `ridge_range_m` in the generated `scene.json` with the last row. The ridge is the highest point in angular elevation toward the Sun from 2 m above the site.
-
-| Elevation source and sampling | Origin height, m | Ridge angle | Ridge range, m |
-|---|---:|---:|---:|
-| [Product 78, bilinear](https://github.com/PastorD/lunar-gazebo/tree/cec93d008a67f617b4ad6b66517fe58a16c2303c) | 6,417.531 | 0.838° | 115 |
-| [Product 78, cubic](https://github.com/PastorD/lunar-gazebo/tree/bf91fb2cd3cf962e525df15aff187410066048f0) | 6,417.580 | 0.813° | 115 |
-| Product 104, cubic | 6,417.352 | 1.093° | 110 |
-
-### Replaying the same camera path
-
-For a separate A/B check, we held the 107.65 m horizontal path and timestamps of the first Mons Mouton traverse fixed. The original [collector settings](https://github.com/PastorD/lunar-gazebo/blob/bf91fb2cd3cf962e525df15aff187410066048f0/configs/trajectories.toml) use terrain seed 18, waypoint seed 42, solar hour 14 and season 270°. The original cubic Product 78 renderer reproduced the recorded 111 left-camera images exactly.
-
-At the 2,214 recorded horizontal positions, Product 104 minus Product 78 elevations ranged from −0.782 to +0.814 m relative to the same lunar radius. The mean absolute change was 0.383 m. Refitting the suspension to Product 104 changes the camera height and attitude. The peak smoothed route slope changed from 13.79° to 13.16° and the path still passed the rock and crater checks. These are differences between reconstructions. They do not measure error against ground truth.
+At Mons Mouton the Sun is 5.505° above horizontal at azimuth 329.86° for this exposure. The 80 km horizon scan has complete coverage. In `scene.json`, check the origin height (`datum_m`, 6,417.352 m), ridge angle (`ridge_deg`, 1.093°) and ridge range (`ridge_range_m`, 110 m). The ridge is the highest point in angular elevation toward the Sun from 2 m above the site.
 
 ## Sensors at Mons Mouton
 
-The sensor and streaming measurements below used the [bilinear Product 78 build](https://github.com/PastorD/lunar-gazebo/tree/cec93d008a67f617b4ad6b66517fe58a16c2303c). Run each experiment in a fresh directory for Product 104. Changes in slope can shift shadows, ranges and wheel paths. Both sensor runs use a three-sample solar disk and the Hapke reflectance model. The first uses NumPy for I/F, and the second exercises the OpenGL compute path. The choice of photometry backend leaves the native Gazebo cameras and lidar unchanged.
+The four-camera test starts at rest on SCM soil. It uses the fast mesh, Hapke reflectance, a three-sample solar disk and the optional ground-shadow mask for rocks. The [photometry backend](photometry.md#measured-shading-cost) evaluates I/F through OpenGL compute. Gazebo renders the native RGB streams and lidar independently.
 
 ```bash
-uv run --locked lunar run --headless --site mouton --quality standard --soil scm \
-  --backend cpu --width 1280 --cameras stereo --record --disc-samples 3 \
-  --until 1.2 --out output/stereo
-uv run --locked python -m tools.compare_os1 output/stereo
 LIBGL_ALWAYS_SOFTWARE=1 uv run --locked lunar run --headless --site mouton \
   --quality fast --soil scm --backend gl --width 320 --cameras all \
-  --speed 0.18 --record --disc-samples 3 --until 1.4 --out output/all
+  --rock-shadows ground --record --disc-samples 3 --until 1.5 --out output/all
+uv run --locked python -m tools.compare_os1 output/all
 ```
 
-| Measurement | [Stationary stereo](results/stereo.json) | [Moving, all cameras](results/all_cameras.json) |
-|---|---:|---:|
-| Native images | 2 × 1280 × 720 | 4 × 320 × 180 |
-| Final native image and lidar timestamp | 1.200 s | 1.400 s |
-| Valid masked native lidar returns | 36,153 | 36,135 |
-| Median native range | 5.807 m | 5.821 m |
-| Complete photometric image sets | 2 | 2 |
-| Final I/F and ray-traced cloud timestamp | 1.125 s | 1.098 s |
-| Valid returns in that ray-traced cloud | 36,131 | 36,122 |
+| [Recorded output](results/all_cameras.json) | Measurement |
+|---|---:|
+| Native images | 4 × 320 × 180 |
+| Final native image and lidar timestamp | 1.500 s |
+| Valid masked native lidar returns | 36,100 |
+| Median native range | 5.529 m |
+| Complete photometric image sets | 2 |
+| Final I/F and ray-traced cloud timestamp | 1.065 s |
+| SCM surface updates | 2 |
 
-All native frames contained nonblack pixels. All six final I/F images across the two runs had finite values and nonzero contrast. The moving run used Mesa llvmpipe. See the [benchmark and device checks](photometry.md#measured-shading-cost) for individual model timings and numerical comparisons. This pair of sensor runs uses different cameras, terrain and resolutions, so their durations cannot measure the speed of one backend relative to the other.
+All four final native images contained nonblack pixels. All four final I/F images had finite values and nonzero contrast. The native and photometric streams finish at different times. Use the recorded pose when comparing their geometry.
 
 ### OS1 geometry and range comparison
 
 The [sensor definition](../lunar_sim/rover.py) specifies a 22.5° downward mount, 128 uniform elevations from −22° through +22° and 1,024 azimuths starting forward with no duplicated endpoint. The 10 Hz profile spans 0.5–170 m. Ray intersections with the rectangular mast opening admit **38,484 of 131,072** directions. The masked Gazebo cloud and the Embree cloud preserve the organized sensor-frame XYZ grid, with invalid entries set to NaN.
 
-The [comparison tool](../tools/compare_os1.py) recast the native scan at 1.200 s using the recorded head pose at 1.199 s. This avoids comparing the native ranges directly with an earlier photometric exposure. The pose combines the rover's world transform, head joint pose and fixed sensor offset. The terrain window was reconstructed at the recorded base position.
+The [comparison tool](../tools/compare_os1.py) recast the native scan at 1.500 s with a head pose sampled within 1 ms. The pose combines the rover's world transform, head joint pose and fixed sensor offset. The recast reconstructs the terrain window at the recorded base position and restores the SCM surface and stone poses.
 
-The native scan and recast both hit a surface on **36,114 rays**. Another 39 rays returned only in Gazebo and 17 only in Embree. The table includes matched rays only and bins them by Embree range. See the [original range statistics](results/os1_comparison.json) for full precision.
+The native scan and recast both hit a surface on **36,049 rays**. Another 51 rays returned only in Gazebo and 16 only in Embree. The table includes matched rays only and bins them by Embree range. See the [range statistics](results/os1_comparison.json) for full precision.
 
 | Reference range | Matched rays | Median absolute difference | 95th percentile | Within 5 cm |
 |---|---:|---:|---:|---:|
-| 0.5–5 m | 15,241 | 0.77 cm | 2.56 cm | 99.7% |
-| 5–10 m | 9,997 | 3.03 cm | 10.59 cm | 71.1% |
-| 10–20 m | 5,297 | 11.34 cm | 41.10 cm | 24.0% |
-| 20–50 m | 5,259 | 15.72 cm | 67.62 cm | 17.2% |
-| 50–170 m | 320 | 67.06 cm | 26.70 m | 3.4% |
-| **Overall** | **36,114** | **2.02 cm** | **33.45 cm** | **67.8%** |
+| 0.5–5 m | 16,171 | 0.72 cm | 2.69 cm | 99.6% |
+| 5–10 m | 9,445 | 3.23 cm | 11.65 cm | 68.9% |
+| 10–20 m | 6,133 | 10.85 cm | 36.96 cm | 24.9% |
+| 20–50 m | 4,076 | 22.04 cm | 64.23 cm | 12.5% |
+| 50–170 m | 224 | 28.11 cm | 119.53 cm | 8.5% |
+| **Overall** | **36,049** | **1.88 cm** | **32.74 cm** | **68.5%** |
 
-**Long-range discrepancies are substantial.** Among the 320 matched rays beyond 50 m, 17 differed by over 25 m. Grazing angles, depth discontinuities, rendering resolution and pose timing could contribute. This experiment does not isolate a cause. Examine the signed range residuals by channel and azimuth before using these data to assess a navigation algorithm.
+**Range matters.** Nearly all matched rays within 5 m agree to within 5 cm. Beyond 50 m the 95th percentile of the absolute difference reaches 1.20 m. Grazing angles, depth discontinuities, rendering resolution and pose timing could contribute. This experiment does not isolate a cause. Examine the signed range residuals by channel and azimuth before using these data to assess a navigation algorithm.
 
 ```bash
-uv run --locked python - <<'PY'
+uv run --locked python - <<'PYTHON'
 import numpy as np
 
-with np.load("output/stereo/os1_residuals.npz") as scan:
+with np.load("output/all/os1_residuals.npz") as scan:
     delta = scan["gazebo_minus_reference_m"]
     far = scan["matched"] & (scan["reference_m"] >= 50)
-    rows, cols = np.nonzero(far & (np.abs(delta) > 25))
+    rows, cols = np.nonzero(far & (np.abs(delta) > 1.0))
     print("Matched far beams", int(far.sum()))
     print("Channel, azimuth column, signed error in m")
     print(np.column_stack((rows, cols, delta[rows, cols])))
-PY
+PYTHON
 ```
 
 ### Files and coordinate conventions
 
 - `uv run --locked lunar snapshot` writes `os1.npz`, per-camera NPZ files and one preview per selected model. `range_m` is radial depth. `world_from_camera` maps forward-left-up camera coordinates into east-north-up world coordinates. `world_from_optical` maps the ROS optical convention of right-down-forward. The first coordinate of each array is the row, from the top of the image.
-- `uv run --locked lunar run --record` saves the latest native RGB sample as `*_ogre.png`, the ray-traced grayscale sample as `*_live.png` and linear I/F as `*_if.npy`. `os1_live.npz` uses the photometric pose. `os1_gazebo.npz` stores the native masked scan, pose and timestamps. The recast uses `rock_names` and `rock_poses` to restore active stone transforms from the nearest pose sample and the last observed poses of visible parked stones. Older recordings lack these arrays and use initial placements. Check `run.json` before using samples together.
+- `uv run --locked lunar run --record` saves the latest native RGB sample as `*_ogre.png`, the ray-traced grayscale sample as `*_live.png` and linear I/F as `*_if.npy`. `os1_live.npz` uses the photometric pose. `os1_gazebo.npz` stores the native masked scan, pose and timestamps. The recast uses `rock_names` and `rock_poses` to restore active stone transforms from the nearest pose sample and the last observed poses of visible parked stones. Check `run.json` before using samples together.
 - `scene.json` records absolute paths to the run directory and DEM cache. Keep these paths available while recasting the scan. Use a new directory when changing the site, seed or soil mode.
 
 ## Motion, contact and terrain streaming
 
-For a direct comparison, use the [three matched 18 s drives](soil.md#mons-mouton-traverse). They include the original logs, wheel forces and SCM rut map.
-
-The separate streaming tests below held the fast mesh, terrain seed, heading and rim speed fixed. Their different stop times let the soft-contact runs cross one or two terrain boundaries. Compare the shared 5 s sample when checking motion across these runs.
+The [three matched 18 s drives](soil.md#mons-mouton-traverse) use the same fast mesh, terrain seed, heading and rim speed. All three cross the 8 m terrain boundary once. The [downloadable logs](results/soil-traverse.zip) include wheel forces for both soft-contact models and a snapshot of the SCM ruts. For a live check, run the following command and inspect `output/ci/<model>/motion.csv`.
 
 ```bash
-for mode in rigid bekker-wong scm; do
-  case "$mode" in
-    rigid) duration=5 ;;
-    bekker-wong) duration=30 ;;
-    scm) duration=18 ;;
-  esac
-  uv run --locked lunar run --headless --physics-only --site mouton \
-    --quality fast --soil "$mode" --speed 0.86 --until "$duration" \
-    --out "output/drive-$mode"
-done
+uv run --locked python -m tools.ci_smoke drive
 ```
 
-| Contact model | Base x at 5 s | Last timestamp | Final base x | Window replacements |
-|---|---:|---:|---:|---|
-| Rigid | 3.796 m | 5.006 s | 3.801 m | None |
-| Bekker–Wong | 3.131 m | 30.005 s | 21.562 m | 18 models near 8 m, then 19 near 16 m |
-| SCM | 3.414 m | 18.008 s | 14.042 m | 18 models near 8 m |
+| Contact model | Base x at 5 s | Last timestamp | Final base x | Window rolls |
+|---|---:|---:|---:|---:|
+| Rigid | 3.828 m | 18.005 s | 15.047 m | 1 |
+| Bekker–Wong | 3.206 m | 18.000 s | 13.649 m | 1 |
+| SCM | 3.589 m | 18.008 s | 14.568 m | 1 |
 
-The common 5 s sample uses linear interpolation of `motion.csv`. The final x coordinate is the eastward position relative to the launch point. The last logged pose can be slightly later than the requested stop time. Both soft-contact runs continued driving after the simulator exchanged terrain models. See the [contact tests](soil.md#tests-and-measured-cost) for the separate flat-ground checks and the cost of each soil solver.
+The 5 s sample uses linear interpolation of `motion.csv`. The final x coordinate gives the eastward position at the last logged pose, which can occur slightly after 18 s. The terramechanics comparison interpolates each trajectory to exactly 18 s. See the [contact tests](soil.md#tests-and-measured-cost) for flat-ground checks and the cost of each soil solver.
 
 ## Rock contact test
 
@@ -132,7 +106,7 @@ The [Jetty fixture](../tools/rock_contact.py) exercises contact independently of
 | Fixed 1 m boulder | The wheel descends and stays above 0.5 m, clear of the bare ground. |
 | Bare terrain | The rigid wheel settles at one radius above ground. With SCM masks and the soil plugin deliberately absent, the wheel passes through the stone support surface. |
 
-In the [measured Jetty run](https://github.com/PastorD/lunar-gazebo/actions/runs/52571439492/job/162664299309), the off-centre hit pushed the stone **17.68 cm** along the east axis. The other stone settled only **0.52 mm** vertically. The wheel over the fixed boulder reached a minimum axle height of **92.51 cm**, compared with **26.00 cm** on bare rigid ground. Both contact masks gave the same rock measurements to the precision shown. Those numbers describe this drop geometry and do not predict how far a driven wheel will push a stone.
+In the [measured Jetty run](https://github.com/PastorD/lunar-gazebo/actions/runs/52947217399/job/163927667393), the off-centre hit pushed the stone **17.68 cm** along the east axis. The other stone settled only **0.52 mm** vertically. The wheel over the fixed boulder reached a minimum axle height of **92.51 cm**, compared with **26.00 cm** on bare rigid ground. Both contact masks gave the same rock measurements to the precision shown. Those numbers describe this drop geometry and do not predict how far a driven wheel will push a stone.
 
 The last check isolates the collision filter. The regular drive tests exercise the soft-soil plugin with all six wheels. Run the fixture separately on a Jetty installation with the same Python bindings used for `lunar run`.
 
@@ -140,11 +114,11 @@ The last check isolates the collision filter. The regular drive tests exercise t
 uv run --locked python -m tools.ci_smoke rocks
 ```
 
-The `drive` CI job also runs both drops. Inspect `output/ci/rocks/rigid.json` and `output/ci/rocks/scm.json` for measured displacements and axle heights. [Offline tests](../tests/test_rocks.py) cover placement across a tile edge, inertia, contact masks, moving sensor geometry and revisiting a displaced stone.
+The `tools.ci_smoke drive` command also runs both drop cases. Inspect `output/ci/rocks/rigid.json` and `output/ci/rocks/scm.json` for measured displacements and axle heights. [Offline tests](../tests/test_rocks.py) cover placement across a tile edge, inertia, contact masks, moving sensor geometry and revisiting a displaced stone.
 
 ## ROS 2 command check
 
-The hosted Jazzy test started the rover at rest. A ROS 2 CLI publisher sent 1.1 rad/s to the wheel command relay at 10 Hz. With Bekker–Wong enabled, the final base position was 2.014 m east and 0.024 m south at 8.011 s. This verifies that a wheel command crosses the ROS-to-Gazebo boundary and produces motion. See the [command guide](ros2.md) for reproduction and the separate Lyrical sensor bridge.
+The hosted Jazzy test started the rover at rest. A ROS 2 CLI publisher sent 1.1 rad/s to the wheel command relay at 10 Hz. With Bekker–Wong enabled, the final base position was 2.041 m east and 0.009 m south at 8.003 s. This verifies that a wheel command crosses the ROS-to-Gazebo boundary and produces motion. See the [command guide](ros2.md) for reproduction and the separate Lyrical sensor bridge.
 
 ## Test suite
 
@@ -157,7 +131,7 @@ for site in pole mouton; do
     --cache "$LUNAR_DEM_CACHE" --cameras left --out "output/$site"
 done
 uv run --locked python -m pytest -q
-ctest --test-dir build --output-on-failure
+uv run --locked ctest --test-dir build --output-on-failure
 ```
 
 ## Interpretation and limits

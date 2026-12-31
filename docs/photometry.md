@@ -19,7 +19,7 @@ Both columns use a nadir camera, so phase equals incidence. Values marked * extr
 
 ## CPU and OpenGL compute
 
-Choose the photometry backend independently of the surface model. This changes shading for `snapshot` and the additional live photometric cameras. Native OGRE images, Embree intersections, texture filtering, shadow queries, lidar geometry and soil physics stay on their original paths.
+Choose the photometry backend independently of the surface model. This changes shading for `snapshot` and the additional live photometric cameras. This setting leaves native OGRE images, Embree intersections, texture filtering, shadow queries, lidar geometry and soil physics unchanged.
 
 | Option | Execution | Use |
 |---|---|---|
@@ -112,7 +112,7 @@ Use `parameters=HapkeParameters(...)` or `parameters=ShkuratovParameters(...)` o
 
 ## Rendering the selected model
 
-In `uv run lunar run`, native Gazebo cameras produce RGB views of the complete scene using the generated PBR maps. Their directional light intensity is scaled by the solar disk fraction above the **initial** DEM horizon. It stays fixed as the rover moves. Nearby objects cast shadows. Regional rings do not cast OGRE shadows. Use this path for scene interaction and a low-cost preview.
+In `uv run --locked lunar run`, native Gazebo cameras produce RGB views of the complete scene using the generated PBR maps. Their directional light intensity is scaled by the solar disk fraction above the **initial** DEM horizon. It stays fixed as the rover moves. Nearby objects cast shadows. Regional rings do not cast OGRE shadows. Use this path for scene interaction and a low-cost preview.
 
 The additional Embree renderer casts pinhole rays against terrain and rock meshes and evaluates the selected I/F model on each first hit. It interpolates normals and UVs, filters the albedo and tangent-space normals, and casts independent visibility rays against the terrain, including the distant ridges. Each visible solar sample contributes its own incidence and phase angles. With `--disc-samples 1` the Sun is a point at its centre. Higher counts sample a disk of angular radius 0.2666° with a deterministic golden-angle pattern. This matters when only the upper limb is above a ridge. Disk brightness is uniform. Set `--aa 2` or `--aa 3` for 4 or 9 primary rays per pixel. The linear I/F values are averaged before display mapping. The range map always uses the centre ray.
 

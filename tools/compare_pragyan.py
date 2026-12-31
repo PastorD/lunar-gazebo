@@ -1,6 +1,6 @@
 """Measure two ISRO NavCam foregrounds and the regolith shader diagnostic.
 
-Run from the checkout with python -m tools.compare_pragyan. Downloads are
+Run from the checkout with uv run --locked python -m tools.compare_pragyan. Downloads are
 held in memory unless --cache is set. Credits and assumptions in docs/terrain.md.
 """
 

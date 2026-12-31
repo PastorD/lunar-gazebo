@@ -1,42 +1,42 @@
 {
   "pose_error_ms": 0.9999999999998899,
   "head_clear": 38484,
-  "native": 36153,
-  "embree": 36131,
-  "matched": 36114,
-  "median_absolute_difference_m": 0.020192384719848633,
-  "p95_absolute_difference_m": 0.33447036147117615,
-  "within_5cm_fraction": 0.6782134352328737,
+  "native": 36100,
+  "embree": 36065,
+  "matched": 36049,
+  "median_absolute_difference_m": 0.01877284049987793,
+  "p95_absolute_difference_m": 0.3274375796318054,
+  "within_5cm_fraction": 0.6845682265804877,
   "by_reference_range_m": {
     "0.5-5": {
-      "matched": 15241,
-      "median_m": 0.0077495574951171875,
-      "p95_m": 0.025615215301513672,
-      "within_5cm_fraction": 0.9970474378321632
+      "matched": 16171,
+      "median_m": 0.007158517837524414,
+      "p95_m": 0.026870012283325195,
+      "within_5cm_fraction": 0.996413332508812
     },
     "5-10": {
-      "matched": 9997,
-      "median_m": 0.03030109405517578,
-      "p95_m": 0.10594520717859268,
-      "within_5cm_fraction": 0.7114134240272082
+      "matched": 9445,
+      "median_m": 0.03233814239501953,
+      "p95_m": 0.11650238186120987,
+      "within_5cm_fraction": 0.6892535733192166
     },
     "10-20": {
-      "matched": 5297,
-      "median_m": 0.11335468292236328,
-      "p95_m": 0.4110126495361328,
-      "within_5cm_fraction": 0.23994713989050406
+      "matched": 6133,
+      "median_m": 0.10846424102783203,
+      "p95_m": 0.3695903718471527,
+      "within_5cm_fraction": 0.24914397521604434
     },
     "20-50": {
-      "matched": 5259,
-      "median_m": 0.15718841552734375,
-      "p95_m": 0.6761560440063477,
-      "within_5cm_fraction": 0.17170564746149458
+      "matched": 4076,
+      "median_m": 0.22036361694335938,
+      "p95_m": 0.6422982215881348,
+      "within_5cm_fraction": 0.12463199214916584
     },
     "50-170": {
-      "matched": 320,
-      "median_m": 0.6706390380859375,
-      "p95_m": 26.695898056030273,
-      "within_5cm_fraction": 0.034375
+      "matched": 224,
+      "median_m": 0.2811145782470703,
+      "p95_m": 1.1953204870224,
+      "within_5cm_fraction": 0.08482142857142858
     }
   }
 }

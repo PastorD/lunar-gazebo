@@ -162,6 +162,7 @@ class RaySensors:
         mesh = merge_rocks(placed_mesh(m, pose) for m, pose in self.rocks.values())
         self.moving = EmbreeScene()
         self.moving_mesh = mesh
+        # Keep the Embree geometry handle alive for the lifetime of this scene.
         self.moving_primitive = TriangleMesh(
             self.moving,
             np.ascontiguousarray(mesh.vertices, dtype="f"),

@@ -63,7 +63,7 @@ def point_message(xyz, header):
 class Bridge:
     def __init__(self, scene, photometric=True, record=False, timing=None):
         self.timing = timing
-        self.span = timing.span if timing else lambda name: nullcontext()
+        self.span = timing.span if timing else nullcontext
         self.scene = scene
         self.node = Node()
         self.latest = None
@@ -156,8 +156,8 @@ class Bridge:
             self._refresh(x, y)
 
     def _refresh(self, x, y):
-        # The old window still surrounds the robot. Pause at the boundary, create
-        # the new tiles before unloading old ones and resume only on success.
+        # Keep the rover supported during the swap. Create incoming tiles
+        # before retiring outgoing ones and resume only on success.
         rolling = self.scene.window.needs_update(x, y)
         self.request("control", WorldControl(pause=True))
         with self.span("terrain.build"):

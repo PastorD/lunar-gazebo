@@ -135,7 +135,7 @@ Run the following offline check to compare the YAML command targets against the 
 uv run --locked python -m pytest -q tests/test_ros.py
 ```
 
-The offline check covers topic names, directions, command types and the expected sensor mappings. The [CI workflow](../.github/workflows/ci.yml) runs a separate live test in `ros:jazzy-ros-base` with Jetty from OSRF. The [smoke test](../tools/ci_smoke.py) starts at rest, publishes 1.1 rad/s through ROS at 10 Hz, runs eight simulated seconds on Bekker–Wong soil and requires more than 0.5 m of forward displacement. The first hosted run measured 2.014 m of forward travel in 8.011 s. This exercises the Jazzy command relay. It does not check the Lyrical sensor bridge or the watchdog. To reproduce it on a ROS-equipped machine after building the plugin, stop other simulations on the same partition and run the following commands.
+The offline check covers topic names, directions, command types and the expected sensor mappings. The [CI workflow](../.github/workflows/ci.yml) runs a separate live test in `ros:jazzy-ros-base` with Jetty from OSRF. The [smoke test](../tools/ci_smoke.py) starts at rest, publishes 1.1 rad/s through ROS at 10 Hz, runs eight simulated seconds on Bekker–Wong soil and requires more than 0.5 m of forward displacement. See the [measured rover position](validation.md#ros-2-command-check) for one run. This exercises the Jazzy command relay. It does not check the Lyrical sensor bridge or the watchdog. To reproduce it on a ROS-equipped machine after building the plugin, stop other simulations on the same partition and run the following commands.
 
 ```bash
 source /opt/ros/jazzy/setup.bash

@@ -15,25 +15,32 @@ def compare(out):
     config = metadata["config"]
     for key in ("out", "cache"):
         config[key] = Path(config[key])
-    record = np.load(out / "os1_gazebo.npz")
-    # Instantiate all stones for a single recast, including any between the
-    # activation and retirement radii that were still moving at the scan.
+    # Instantiate all stones, including those between the activation and
+    # retirement radii that moved during the drive.
     config["stream_rocks"] = False
     scene = Scene(Config(**config))
     if metadata.get("dem_sources") != scene.dem.sources:
         raise ValueError(
             "DEM sources differ from the recording. Capture a new scan before comparing."
         )
-    if "deformation" in record and record["deformation"].size:
-        scene.enable_tracks(record["deformation"].tobytes())
-    head = record["world_from_head"]
-    base = record.get("world_from_base", head)
+    with np.load(out / "os1_gazebo.npz") as record:
+        required = {"world_from_head", "world_from_base", "rock_names", "rock_poses"}
+        missing = required.difference(record.files)
+        if missing:
+            raise ValueError(f"Missing OS1 scene data: {', '.join(sorted(missing))}")
+        deformation = record.get("deformation")
+        if deformation is not None and deformation.size:
+            scene.enable_tracks(deformation.tobytes())
+        head = record["world_from_head"]
+        base = record["world_from_base"]
+        rocks = dict(zip(record["rock_names"], record["rock_poses"], strict=True))
+        actual = record["ranges_m"]
+        pose_error_ms = float(1000 * abs(record["stamp"] - record["pose_stamp"]))
+    # The terrain window follows the base while the lidar moves with the mast.
     scene.update(*base[:2, 3], export=False)
     sensors = RaySensors(scene)
-    if "rock_names" in record:
-        sensors.update_rocks(dict(zip(record["rock_names"], record["rock_poses"], strict=True)))
+    sensors.update_rocks(rocks)
     reference, _ = sensors.scan(head)
-    actual = record["ranges_m"]
     clear = scene.rover.aperture()
     if actual.shape != reference.shape or np.isfinite(actual[~clear]).any():
         raise ValueError("Grid shape or head mask mismatch")
@@ -42,7 +49,7 @@ def compare(out):
         raise ValueError("No matching beams")
     err = np.abs(actual[both] - reference[both])
     report = dict(
-        pose_error_ms=float(1000 * abs(record["stamp"] - record["pose_stamp"])),
+        pose_error_ms=pose_error_ms,
         head_clear=int(clear.sum()),
         native=int(np.isfinite(actual).sum()),
         embree=int(np.isfinite(reference).sum()),

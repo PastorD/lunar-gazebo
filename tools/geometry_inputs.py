@@ -1,4 +1,4 @@
-"""Small, deterministic NumPy draw sets for the offline rock generator."""
+"""Deterministic crater lifetimes and rock coefficients for the browser previews."""
 
 import math
 

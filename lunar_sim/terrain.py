@@ -166,11 +166,18 @@ class Terrain:
             float(np.asarray(dem(np.zeros(1), np.zeros(1))).item()) if clear_radius else 0.0
         )
 
-    @lru_cache(maxsize=512)
     def _craters(self, i, j):
-        rng = _generator(self.seed, 1, i, j)
-        lo, hi = self.min_crater, self.max_crater
-        n = rng.poisson(64 * self.crater_density * 0.079433 * (lo**-2 - hi**-2))
+        return self._crater_cell(
+            self.seed, self.crater_density, self.min_crater, self.max_crater, i, j
+        )
+
+    # Key procedural caches by their inputs. Caching a bound terrain instance
+    # keeps its entire DEM alive after the scene has been discarded.
+    @staticmethod
+    @lru_cache(maxsize=512)
+    def _crater_cell(seed, density, lo, hi, i, j):
+        rng = _generator(seed, 1, i, j)
+        n = rng.poisson(64 * density * 0.079433 * (lo**-2 - hi**-2))
         craters = []
         for d in _sizes(rng, lo, hi, 2, n):
             x, y = 8 * (rng.random(2) + (i, j))
@@ -233,11 +240,15 @@ class Terrain:
             z = self.pad_z + (z - self.pad_z) * t * t * (3 - 2 * t)
         return z.reshape(shape)
 
-    @lru_cache(maxsize=512)
     def _background(self, i, j):
-        rng = _generator(self.seed, 2, i, j)
+        return self._background_cell(self.seed, self.rock_density, i, j)
+
+    @staticmethod
+    @lru_cache(maxsize=512)
+    def _background_cell(seed, density, i, j):
+        rng = _generator(seed, 2, i, j)
         lo, hi, exponent = 0.07, 2.0, 2.51
-        n = rng.poisson(64 * self.rock_density * 0.058 / 100 * (lo**-exponent - hi**-exponent))
+        n = rng.poisson(64 * density * 0.058 / 100 * (lo**-exponent - hi**-exponent))
         return tuple(
             (float(x), float(y), float(d), int(k), None)
             for (x, y), d, k in zip(
@@ -247,13 +258,14 @@ class Terrain:
             )
         )
 
+    @staticmethod
     @lru_cache(maxsize=2048)
-    def _ejecta(self, c):
+    def _ejecta(seed, density, c):
         # Extrapolation to small fragments. See docs/terrain.md.
         if c.diameter < 1.0:
             return ()
-        rng = _generator(self.seed, 3, c.seed)
-        n = rng.poisson(self.rock_density * 0.9 * c.diameter**2 * (1 - c.fraction) ** 3)
+        rng = _generator(seed, 3, c.seed)
+        n = rng.poisson(density * 0.9 * c.diameter**2 * (1 - c.fraction) ** 3)
         if not n:
             return ()
         # Per area density ~r^-3, after including the polar area Jacobian.
@@ -276,7 +288,8 @@ class Terrain:
             return []
         box = x0 - 2, y0 - 2, x1 + 2, y1 + 2
         pieces = [r for cell in _cells(box) for r in self._background(*cell)]
-        pieces.extend(r for c in self._nearby(*box, reach=2) for r in self._ejecta(c))
+        for crater in self._nearby(*box, reach=2):
+            pieces.extend(self._ejecta(self.seed, self.rock_density, crater))
         bins = {}
         selected = []
         for rock in sorted(pieces, key=lambda a: (-a[2], a[3])):

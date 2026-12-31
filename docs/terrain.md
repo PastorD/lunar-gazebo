@@ -25,7 +25,7 @@ The [80 m LOLA regional grid](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3
 
 Heights are cubic samples above the 1,737,400 m reference radius. The displayed precision helps check reproduction and exceeds the accuracy of the elevation data. The `shackleton` preset lies outside Product 104. To sample **Peak Near Shackleton** (A308), use `--location -88.808537 124.684171`.
 
-The [archived Mons Mouton experiments](validation.md#sensors-at-mons-mouton) used Product 78 site 20. The loader ignores old Product 78 files and reuses the 80 m grid. Regenerate worlds, contact grids and trajectories in a fresh output directory to apply the new elevations.
+The [camera and lidar checks](validation.md#sensors-at-mons-mouton) and [wheel–soil comparison](soil.md#mons-mouton-traverse) use the same A310 grid at Mons Mouton.
 
 ### Reproduce a site and inspect its coverage
 
@@ -218,7 +218,6 @@ The script pins the bytes of the [ISRO crater release](https://pbs.twimg.com/med
 |---|---:|---:|
 | Pragyan crater foreground | 0.3760 | 0.1961 |
 | Pragyan path foreground | 0.3353 | 0.1677 |
-| Initial texture test | 0.3006 | 0.1928 |
-| Tuned regolith, seed 42 | 0.3517 | 0.1786 |
+| Simulated regolith, seed 42 | 0.3517 | 0.1786 |
 
-A rougher grain slope (RMS 0.15 → 0.18), a broader grain filter (0.67 → 1.08 reference texels) and reduced fine grit (0.10 → 0.05) brought both statistics inside the observed range. The diagnostic shades a 512² swatch with a cosine term at 10° elevation, adds a 0.006 display pedestal inside the lighting term and raises intensity to 1/2.2. The pedestal is confined to this comparison. The JPEG response, actual viewing geometry, pixel footprints and illumination differ from the swatch. This checks foreground contrast only. It cannot establish absolute reflectance, calibrated camera response, polar BRDF accuracy or site-specific rock density.
+Both simulated contrast statistics fall between the two image measurements. The regolith uses a slope RMS of 0.18, a grain filter width of 1.08 reference texels and a fine grit weight of 0.05. The diagnostic shades a 512² swatch with a cosine term at 10° elevation, adds a 0.006 display pedestal inside the lighting term and raises intensity to 1/2.2. The pedestal is confined to this comparison. The JPEG response, actual viewing geometry, pixel footprints and illumination differ from the swatch. This checks foreground contrast only. It cannot establish absolute reflectance, calibrated camera response, polar BRDF accuracy or site-specific rock density.

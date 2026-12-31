@@ -39,8 +39,8 @@ public:
   void Configure(const sim::Entity &, const std::shared_ptr<const sdf::Element> &,
                  sim::EntityComponentManager &, sim::EventManager &events) override
   {
-    // Regular PreRender/PostRender subscriptions force rendering at physics
-    // frequency. Older Jetty releases have no passive hooks, so omit this file.
+    // Jetty 10.8+ provides passive hooks. Regular PreRender/PostRender
+    // subscriptions force a render every physics tick and skew the benchmark.
 #if GZ_SIM_MAJOR_VERSION > 10 || GZ_SIM_MINOR_VERSION >= 8
     if (!server.enabled()) return;
     render = std::make_shared<Render>();

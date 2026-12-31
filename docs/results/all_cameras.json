@@ -1,39 +1,40 @@
 {
   "rolls": 0,
+  "surface_updates": 2,
   "photometric_pairs": 2,
-  "photometric_stamp_s": 1.098,
+  "photometric_stamp_s": 1.065,
   "images": {
     "stereo_left": {
       "width": 320,
       "height": 180,
-      "stamp_s": 1.4,
-      "nonzero_pixels": 28257
+      "stamp_s": 1.5,
+      "nonzero_pixels": 29266
     },
     "stereo_right": {
       "width": 320,
       "height": 180,
-      "stamp_s": 1.4,
-      "nonzero_pixels": 28320
+      "stamp_s": 1.5,
+      "nonzero_pixels": 29340
     },
     "dashcam_left": {
       "width": 320,
       "height": 180,
-      "stamp_s": 1.4,
-      "nonzero_pixels": 28654
+      "stamp_s": 1.5,
+      "nonzero_pixels": 29695
     },
     "dashcam_right": {
       "width": 320,
       "height": 180,
-      "stamp_s": 1.4,
-      "nonzero_pixels": 28685
+      "stamp_s": 1.5,
+      "nonzero_pixels": 29739
     }
   },
-  "lidar_stamp_s": 1.4,
-  "pose_time_error_s": 0.001000000000000112,
+  "lidar_stamp_s": 1.5,
+  "pose_time_error_s": 0.0009999999999998899,
   "grid": [
     128,
     1024
   ],
-  "valid": 36135,
-  "median_range_m": 5.820900917053223
+  "valid": 36100,
+  "median_range_m": 5.528515815734863
 }

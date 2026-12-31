@@ -191,7 +191,7 @@ def build(out):
         versions[name] = hashlib.sha256((out / name).read_bytes()).hexdigest()[:12]
 
     def write_page(filename, content):
-        # A returning visitor may have cached the previous gallery's script.
+        # Key browser caches by the bundled CSS and JavaScript contents.
         for name, digest in versions.items():
             content = content.replace(f'="{name}"', f'="{name}?v={digest}"')
         (out / filename).write_text(content)
