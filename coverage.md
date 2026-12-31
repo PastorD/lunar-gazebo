@@ -1,10 +1,10 @@
 | Name                         |    Stmts |     Miss |      Cover |
 |----------------------------- | -------: | -------: | ---------: |
-| lunar\_sim/\_\_init\_\_.py   |        0 |        0 |    100.00% |
+| lunar\_sim/\_\_init\_\_.py   |        1 |        0 |    100.00% |
 | lunar\_sim/\_\_main\_\_.py   |        2 |        2 |      0.00% |
 | lunar\_sim/bags.py           |      117 |        5 |     95.73% |
-| lunar\_sim/cli.py            |       74 |       29 |     60.81% |
-| lunar\_sim/collect.py        |      238 |       36 |     84.87% |
+| lunar\_sim/cli.py            |       78 |       23 |     70.51% |
+| lunar\_sim/collect.py        |      240 |       23 |     90.42% |
 | lunar\_sim/dem.py            |      181 |       22 |     87.85% |
 | lunar\_sim/drive\_state.py   |      102 |        1 |     99.02% |
 | lunar\_sim/gpu.py            |      125 |        5 |     96.00% |
@@ -18,8 +18,8 @@
 | lunar\_sim/sdem.py           |       20 |        0 |    100.00% |
 | lunar\_sim/sun.py            |       38 |        0 |    100.00% |
 | lunar\_sim/survey\_report.py |       72 |        3 |     95.83% |
-| lunar\_sim/terrain.py        |      500 |        6 |     98.80% |
+| lunar\_sim/terrain.py        |      507 |        6 |     98.82% |
 | lunar\_sim/timing.py         |       90 |       10 |     88.89% |
 | lunar\_sim/tracks.py         |      127 |        4 |     96.85% |
 | lunar\_sim/world.py          |      351 |       66 |     81.20% |
-| **TOTAL**                    | **3313** |  **532** | **83.94%** |
+| **TOTAL**                    | **3327** |  **513** | **84.58%** |
