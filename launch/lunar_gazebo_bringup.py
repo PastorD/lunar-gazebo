@@ -1,8 +1,7 @@
-"""ROS 2 launch entry points for the uv-managed simulator checkout."""
+"""ROS 2 launch entry points for the installed simulator."""
 
 import os
 import shlex
-import shutil
 import tempfile
 from pathlib import Path
 
@@ -70,6 +69,17 @@ def _check_exit(event, context):
         raise RuntimeError(f"Lunar simulation exited with status {event.returncode}")
 
 
+def command(prefix, values, *, world_only):
+    executable = Path(prefix) / "lib/lunar_gazebo/lunar"
+    if not os.access(executable, os.X_OK):
+        raise RuntimeError(f"Missing Lunar Gazebo executable at {executable}")
+    if not values["out"]:
+        root = Path(os.environ.get("ROS_HOME", "~/.ros")).expanduser() / "lunar_gazebo"
+        root.mkdir(parents=True, exist_ok=True)
+        values = {**values, "out": tempfile.mkdtemp(dir=root, prefix="run-")}
+    return [str(executable), *arguments(values, world_only=world_only)]
+
+
 def description(*, world_only):
     from ament_index_python.packages import get_package_prefix
     from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
@@ -80,24 +90,10 @@ def description(*, world_only):
     options = COMMON | (WORLD if world_only else SIMULATION)
 
     def start(context):
-        if not shutil.which("uv"):
-            raise RuntimeError("Install uv and add it to PATH before launching Lunar Gazebo.")
-        prefix = Path(get_package_prefix("lunar_gazebo"))
-        source = Path((prefix / "share/lunar_gazebo/source-dir.txt").read_text().rstrip())
-        if not (source / "uv.lock").is_file():
-            raise RuntimeError(f"Missing Lunar Gazebo checkout at {source}. Rebuild with colcon.")
         values = {name: LaunchConfiguration(name).perform(context) for name in options}
-        if not values["out"]:
-            root = Path(os.environ.get("ROS_HOME", "~/.ros")).expanduser() / "lunar_gazebo"
-            root.mkdir(parents=True, exist_ok=True)
-            values["out"] = tempfile.mkdtemp(dir=root, prefix="run-")
-        cmd = ["uv", "run", "--locked", "--project", str(source), "lunar"]
-        cmd.extend(arguments(values, world_only=world_only))
-        paths = [str(prefix / "lib"), os.environ.get("GZ_SIM_SYSTEM_PLUGIN_PATH", "")]
         return [
             ExecuteProcess(
-                cmd=cmd,
-                additional_env={"GZ_SIM_SYSTEM_PLUGIN_PATH": os.pathsep.join(filter(None, paths))},
+                cmd=command(get_package_prefix("lunar_gazebo"), values, world_only=world_only),
                 output="screen",
                 on_exit=_check_exit,
                 # The simulator gives its Gazebo process group 15 s to shut down.

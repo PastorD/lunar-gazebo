@@ -31,6 +31,28 @@ def test_manifest_and_defaults():
     assert options(True, follow="scout").follow == "scout"
 
 
+@pytest.mark.parametrize("world_only", [True, False])
+def test_installed_launch_command(tmp_path, monkeypatch, world_only):
+    prefix = tmp_path / "ROS overlay"
+    executable = prefix / "lib/lunar_gazebo/lunar"
+    values = {"out": "", "site": "pole"}
+    monkeypatch.setenv("ROS_HOME", str(tmp_path / "ros"))
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(RuntimeError, match="Missing Lunar Gazebo executable"):
+        bringup["command"](prefix, values, world_only=world_only)
+    executable.parent.mkdir(parents=True)
+    executable.touch(mode=0o755)
+    outputs = []
+    for _ in range(2):
+        cmd = bringup["command"](prefix, values, world_only=world_only)
+        assert cmd[:2] == [str(executable), "run"]
+        args = cli.parser().parse_args(cmd[1:])
+        assert args.site == "pole" and args.world_only == world_only
+        assert args.out.is_dir() and args.out.parent == tmp_path / "ros/lunar_gazebo"
+        outputs.append(args.out)
+    assert outputs[0] != outputs[1]
+
+
 def test_custom_robot_arguments(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     args = options(

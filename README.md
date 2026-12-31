@@ -6,6 +6,7 @@
 [![Apache License 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 [![Gazebo Jetty](https://img.shields.io/badge/Gazebo-Jetty-f58113)](https://gazebosim.org/docs/jetty/)
 [![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-22314e)](docs/ros2.md)
+[![ROS 2 Lyrical](https://img.shields.io/badge/ROS_2-Lyrical-22314e)](docs/ros2.md)
 
 Explore the lunar south pole in **Gazebo Jetty** with [your own URDF or Xacro](#bring-your-own-robot) or the built-in six-wheel rover, four cameras and an OS1 lidar. Set the site, season and local hour. The simulator uses [NASA PGDA Product 104](https://pgda.gsfc.nasa.gov/products/104) for local relief where available and the 80 m LOLA grid for regional ridges. It streams finer terrain as the rover moves and generates its rover, sensor mounts, rock meshes and PBR materials locally.
 
@@ -47,9 +48,38 @@ Gold dots mark the defaults for `lunar run`. Select the diagram to see it at ful
 
 The Gazebo viewport and native cameras use **OGRE 2 PBR**. The photometric cameras use Embree for CPU ray tracing at each simulated camera pose. Choose the reflectance law with `--model` and CPU or GPU shading with `--backend`. Linear I/F, display images and a matching geometric OS1 cloud are available over Gazebo Transport. No ROS installation is required.
 
+## Run with Docker
+
+Run a five-second headless simulation with a [published image](https://github.com/PastorD/lunar-gazebo/pkgs/container/lunar-gazebo). Docker supplies ROS 2, Jetty and the installed simulator. A writable mount keeps the downloaded DEMs and output on the host. The first run needs network access for the elevation grids.
+
+| Linux x86-64 image tag | ROS 2 and Gazebo |
+|---|---|
+| `v0.3.0`, `v0.3.0-lyrical` | Lyrical with Jetty vendor packages and `ros_gz_bridge` |
+| `v0.3.0-jazzy` | Jazzy with standalone Jetty and the command relay |
+
+```bash
+image=ghcr.io/pastord/lunar-gazebo:v0.3.0
+mkdir -p runs
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/runs:/work" "$image" \
+  ros2 launch lunar_gazebo simulation.launch.py headless:=true quality:=fast \
+  cache:=/work/dem out:=/work/first until:=5 record:=true
+```
+
+To bring your own robot, mount a trusted description directory containing the URDF and its meshes. Use a fresh output directory for each run. Include any custom controllers and external ROS packages in a derived image.
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/runs:/work" \
+  -v "$PWD/robot_description:/robot:ro" "$image" \
+  ros2 launch lunar_gazebo simulation.launch.py robot:=/robot/robot.urdf \
+  headless:=true quality:=fast soil:=rigid cache:=/work/dem out:=/work/robot until:=5
+```
+
+For a local build run `docker build --build-arg ROS_DISTRO=lyrical -t lunar:lyrical .` from the repository root. Substitute `jazzy` for the other variant. For desktop use, [install the native ROS 2 package with colcon](docs/ros2.md#build-a-native-overlay). The installed commands work without a checkout or uv at runtime. The standalone development instructions below use uv directly.
+
+
 ## Install on Ubuntu 24.04 x86-64
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). For a reproducible installation, clone the release with `git clone --branch v0.2.0 https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). For a reproducible installation, clone the release with `git clone --branch v0.3.0 https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
 
 ```bash
 sudo apt update
@@ -85,7 +115,7 @@ gz topic -t /scout/cmd_vel -m gz.msgs.Twist -p 'linear: {x: 0}'
 With the [ROS 2 launch package built and sourced](docs/ros2.md#launch-your-own-robot), the equivalent entry point is
 
 ```bash
-ros2 launch lunar_gazebo simulation.launch.py robot:="$PWD/examples/scout.urdf" \
+ros2 launch lunar_gazebo simulation.launch.py robot:="$(ros2 pkg prefix --share lunar_gazebo)/examples/scout.urdf" \
   site:=mouton soil:=scm quality:=fast photometry:=hapke local_hour:=14
 ```
 

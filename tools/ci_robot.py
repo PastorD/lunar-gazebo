@@ -1,31 +1,12 @@
 """Drive a user-supplied URDF across a rolling-window boundary on Gazebo Jetty."""
 
 import csv
-import json
 import signal
 import subprocess
 import time
-import xml.etree.ElementTree as ET
 from statistics import mean
 
-import numpy as np
-
 from tools.ci_smoke import ROOT, argv
-
-
-def verify_launch():
-    bare = ROOT / "bare"
-    assert ET.parse(bare / "lunar.sdf").find("world/include") is None
-    assert json.loads((bare / "scene.json").read_text())["tracked_model"] is None
-    assert (bare / "run.json").is_file()
-    out = ROOT / "xacro"
-    assert ET.parse(out / "robot.urdf").find("gazebo/sensor[@type='imu']") is not None
-    assert (out / "forces.csv").stat().st_size > 200
-    report = json.loads((out / "run.json").read_text())
-    assert report["images"]["bow_camera"]["nonzero_pixels"] > 1000, report
-    signal = np.load(out / "bow_camera_if.npy")
-    assert signal.shape == (180, 320) and np.isfinite(signal).all() and signal.std() > 0.0001
-    print("Verified both launch files and the Scout sensor outputs", report)
 
 
 def verify(out):

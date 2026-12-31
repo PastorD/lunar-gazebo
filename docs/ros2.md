@@ -2,35 +2,80 @@
 
 ## Launch your own robot
 
-The `lunar_gazebo` source package installs two launch files and the Jetty soil plugin. It uses uv to run the checked-out simulator. Keep the checkout in place and rerun colcon if you move it. This release requires the [Jetty and uv prerequisites](../README.md) and a sourced ROS environment. For Ubuntu 24.04 with Jazzy and standalone Jetty, run the following from the repository root.
+The ROS 2 package installs the simulator, Jetty plugins, launch files, bridge map, examples and trajectory configuration into one workspace. Choose the [Docker image](../README.md#run-with-docker) for a headless run or build a native overlay for a local desktop. This is a source release for colcon. It has no ROS build farm Debian package.
+
+### Build a native overlay
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and ROS 2 from the ROS apt repository. On Ubuntu 26.04 with ROS 2 Lyrical, use the matching Jetty vendor packages.
+
+```bash
+source /opt/ros/lyrical/setup.bash
+sudo apt update
+sudo apt install ros-lyrical-gz-sim-vendor ros-lyrical-ros-gz-bridge ros-lyrical-ros-gz-sim
+```
+
+On Ubuntu 24.04 with ROS 2 Jazzy, enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/) and use standalone Jetty. Avoid sourcing a Harmonic workspace in this shell.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-sudo apt install python3-colcon-common-extensions ros-jazzy-ament-cmake \
-    ros-jazzy-ros2launch ros-jazzy-xacro
-uv sync --locked --python /usr/bin/python3
-project="$PWD"
-mkdir -p "$HOME/lunar_ws"
+sudo apt update
+sudo apt install gz-jetty
+```
+
+Then run the same steps on either host. Use the system Python so the ROS and Gazebo extension modules match.
+
+```bash
+sudo apt install build-essential cmake git python3-dev python3-setuptools \
+  libegl1 libegl-mesa0 libgl1-mesa-dri python3-colcon-common-extensions \
+  ros-$ROS_DISTRO-{ament-cmake,ament-cmake-python,ros2launch,ros2run,ros2pkg,ros2topic,xacro,std-msgs,rclpy}
+mkdir -p "$HOME/lunar_ws/src"
 cd "$HOME/lunar_ws"
-colcon build --paths "$project" --cmake-args -DCMAKE_BUILD_TYPE=Release -DLUNAR_BUILD_ROS=ON
+git clone --branch v0.3.0 https://github.com/PastorD/lunar-gazebo.git src/lunar_gazebo
+colcon build --packages-select lunar_gazebo --cmake-args -DCMAKE_BUILD_TYPE=Release \
+  -DLUNAR_BUILD_ROS=ON -DPython3_EXECUTABLE=/usr/bin/python3
 source install/setup.bash
+```
+
+The build uses uv to install hash-checked wheels from `uv.lock` into a private directory under the install prefix. The executables add that directory to their own Python search path. Other ROS nodes keep their original dependencies. An administrator providing all runtime dependencies from `pyproject.toml` can set `-DLUNAR_VENDOR_PYTHON=OFF` at configure time. Use a normal copy install to run independently of the source and build directories. A developer build with `--symlink-install` still needs those directories.
+
+### Run from any directory
+
+In each new terminal, source `~/lunar_ws/install/setup.bash`. The Docker entrypoint sources its overlay automatically. Find the installed resources and launch Scout with the GUI.
+
+```bash
+share="$(ros2 pkg prefix --share lunar_gazebo)"
+ros2 run lunar_gazebo lunar --version
+ros2 run lunar_gazebo lunar-collect --help
 ros2 launch lunar_gazebo simulation.launch.py --show-args
-ros2 launch lunar_gazebo simulation.launch.py robot:="$project/examples/scout.urdf" \
+ros2 launch lunar_gazebo simulation.launch.py robot:="$share/examples/scout.urdf" \
     quality:=fast site:=mouton soil:=scm photometry:=hapke local_hour:=14
 ```
 
 To use your own file, change `robot` to an absolute path and start with `soil:=rigid`. Source any workspace providing your meshes or controllers. The simulator expands Xacro and includes the resulting robot directly in the generated world. A second spawner would duplicate it. Launch your usual controller manager, state publisher and ROS bridges as appropriate for your description. A plain visual model has no drivetrain.
 
-The supplied Xacro adds an optional IMU to the [four-wheel Scout](https://github.com/PastorD/lunar-gazebo/tree/main/examples). From the same sourced shell, try a short run that captures its camera. Replace `$project` with the checkout path in a new shell.
+The supplied Xacro adds an optional IMU to the [four-wheel Scout](https://github.com/PastorD/lunar-gazebo/tree/main/examples). From the same sourced shell, try a short run that captures its camera. Set `share="$(ros2 pkg prefix --share lunar_gazebo)"` again in a new shell.
 
 ```bash
 ros2 launch lunar_gazebo simulation.launch.py \
-    robot:="$project/examples/scout.urdf.xacro" xacro_args:="use_imu=true" \
-    robot_config:="$project/examples/scout.yaml" soil:=bekker-wong \
+    robot:="$share/examples/scout.urdf.xacro" xacro_args:="use_imu=true" \
+    robot_config:="$share/examples/scout.yaml" soil:=bekker-wong \
     quality:=fast headless:=true record:=true until:=5 out:="$HOME/scout-test"
 ```
 
 Launch passes space-separated `key=value` arguments to Xacro. The standalone CLI takes one `--xacro-arg key:=value` per argument. Use a fresh output directory for each run. ROS launch defaults to a unique directory under `$ROS_HOME/lunar_gazebo` or `~/.ros/lunar_gazebo`. Headless native cameras need EGL. Use `physics_only:=true` for motion alone.
+
+### Verify the installation
+
+Run the probe from a sourced terminal outside the checkout. The first command works offline. The second runs the empty world and the Scout Xacro, checks load on all four wheels and inspects native and photometric camera frames. It needs EGL and either cached elevation grids or access to NASA. Use a fresh output directory.
+
+```bash
+probe="$HOME/lunar_ws/src/lunar_gazebo/tools/check_install.py"
+cd /tmp
+/usr/bin/python3 "$probe"
+/usr/bin/python3 "$probe" --cache "$HOME/.cache/lunar-gazebo" --out "$(mktemp -d)"
+```
+
+CI builds the Jazzy overlay from the source archive, removes the source and build paths, and repeats these checks without uv on the executable path. Both Docker builds run the same probe as unprivileged users. Only images that pass are staged for release.
 
 ## Robot description and wheel contact
 
@@ -98,7 +143,7 @@ ros2 launch lunar_gazebo world.launch.py site:=mouton follow:=scout
 Wait for `/world/lunar/create` and spawn the robot into world `lunar` with your own launch stack. For example, with matching `ros_gz_sim` and the Scout path configured in a second terminal, run
 
 ```bash
-ros2 run ros_gz_sim create -world lunar -name scout -file "$project/examples/scout.urdf" -z 0.35
+ros2 run ros_gz_sim create -world lunar -name scout -file "$share/examples/scout.urdf" -z 0.35
 ```
 
 Set `follow` to the exact Gazebo model name for rolling terrain and nearby moving rocks. With no target, the window stays fixed and simulates every loose stone in it, which costs more physics time. External spawning supplies rigid contact and native sensors. Use `simulation.launch.py` for advanced soil and photometric cameras, which require the robot description at world generation time.
@@ -116,12 +161,12 @@ The [official Gazebo compatibility table](https://gazebosim.org/docs/jetty/ros_i
 
 ## 1. Start the simulation
 
-Use three terminals in the repository root after following the [installation guide](../README.md). Keep the simulator and bridge on the same Gazebo partition, and the bridge and ROS clients on the same ROS domain. Leave `GZ_PARTITION` and `ROS_DOMAIN_ID` unset for a single local installation with default networking.
+Open three terminals and source the [installed ROS workspace](#build-a-native-overlay) in each. Keep the simulator and bridge on the same Gazebo partition, and the bridge and ROS clients on the same ROS domain. Leave `GZ_PARTITION` and `ROS_DOMAIN_ID` unset for a single local installation with default networking.
 
 **Terminal A** starts the rover at rest. Run Gazebo from a shell with the Jetty environment.
 
 ```bash
-uv run --locked lunar run --site mouton --quality fast --soil scm \
+ros2 run lunar_gazebo lunar run --site mouton --quality fast --soil scm \
   --cameras stereo --width 640 --photo-hz 1 --speed 0 --out output/ros-drive
 ```
 
@@ -131,11 +176,10 @@ Append `--headless` to run the EGL server without a window. For a drive-only tes
 
 ### Jazzy on Noble
 
-In **terminal B**, use an installation of ROS 2 Jazzy with `rclpy`, `std_msgs` and the ROS 2 CLI. Jetty supplies `python3-gz-transport15` and `python3-gz-msgs12`. The interpreter selected by uv must match the installed Python extensions, normally Python 3.12 on Noble.
+In **terminal B**, use an installation of ROS 2 Jazzy with `rclpy`, `std_msgs` and the ROS 2 CLI. Jetty supplies `python3-gz-transport15` and `python3-gz-msgs12`. Use the system interpreter selected at build time.
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-uv run --locked python ros2/commands.py
+ros2 run lunar_gazebo commands
 ```
 
 The relay reads the seven `ROS_TO_GZ` entries from the shared YAML and ignores nonfinite values. It subscribes at depth one. Publish driving commands continuously above 2 Hz. The examples use 10 Hz. After 0.75 seconds without a wheel command, a timer checked every 0.1 seconds issues zero speed. The timeout uses wall time, so it can also expire during a simulation pause. The relay sends another stop on orderly shutdown. Steering and head positions hold their last targets.
@@ -147,9 +191,9 @@ The Jazzy relay forwards commands only. Monitor the simulation through the GUI, 
 Use **terminal B** in a Lyrical installation with the matching Jetty bridge. If needed, install `ros-lyrical-ros-gz-bridge` from your configured ROS packages. The bridge can run separately from the simulator as long as both Gazebo nodes can discover each other.
 
 ```bash
-source /opt/ros/lyrical/setup.bash
+share="$(ros2 pkg prefix --share lunar_gazebo)"
 ros2 run ros_gz_bridge parameter_bridge \
-  --ros-args -p config_file:="$PWD/ros2/bridge.yaml"
+  --ros-args -p config_file:="$share/ros2/bridge.yaml"
 ```
 
 The [standard parameter bridge](https://github.com/gazebosim/ros_gz/tree/ros2/ros_gz_bridge) forwards the seven commands and the sensor outputs below. **It has no wheel watchdog.** Terminating `ros2 topic pub` can leave the last velocity active. Send zero before disconnecting.

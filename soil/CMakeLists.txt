@@ -35,6 +35,11 @@ if(BUILD_TESTING AND LUNAR_BUILD_GZ)
   add_test(NAME lunar_gazebo_rover COMMAND ${Python3_EXECUTABLE}
            ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_rover.py $<TARGET_FILE:LunarSoil>)
   set_tests_properties(lunar_gazebo_rover PROPERTIES TIMEOUT 100)
+  if(LUNAR_BUILD_ROS AND LUNAR_VENDOR_PYTHON)
+    set_tests_properties(lunar_gazebo_drop lunar_gazebo_rover PROPERTIES
+      ENVIRONMENT_MODIFICATION
+      "PYTHONPATH=path_list_prepend:${PROJECT_BINARY_DIR}/lunar_gazebo_vendor")
+  endif()
 endif()
 add_executable(soil_benchmark EXCLUDE_FROM_ALL benchmark.cc)
 target_link_libraries(soil_benchmark PRIVATE lunar_contact)

@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Use the package's private dependencies only in the launched process."""
+
+import sys
+from pathlib import Path
+
+from ament_index_python.packages import get_package_prefix
+
+
+if __name__ == "__main__":
+    vendor = "@vendor@"
+    if vendor:
+        sys.path.insert(0, str(Path(get_package_prefix("lunar_gazebo")) / vendor))
+
+    from lunar_sim.@module@ import main
+
+    sys.exit(main())

@@ -1,5 +1,6 @@
 """Relay ROS 2 Float64 commands to Gazebo Jetty with a wheel-speed watchdog."""
 
+import argparse
 import sys
 import time
 from math import isfinite
@@ -11,11 +12,18 @@ WHEEL_TIMEOUT_S = 0.75
 
 
 def bindings():
-    entries = yaml.safe_load(Path(__file__).with_name("bridge.yaml").read_text())
+    path = Path(__file__).with_name("bridge.yaml")
+    if not path.is_file():
+        from ament_index_python.packages import get_package_share_path
+
+        path = get_package_share_path("lunar_gazebo") / "ros2/bridge.yaml"
+    entries = yaml.safe_load(path.read_text())
     return [e for e in entries if e["direction"] == "ROS_TO_GZ"]
 
 
 def main():
+    # Keep ROS arguments in sys.argv for rclpy.init.
+    argparse.ArgumentParser(description=__doc__, allow_abbrev=False).parse_known_args()
     if Path("/usr/lib/python3/dist-packages/gz").is_dir():
         sys.path.append("/usr/lib/python3/dist-packages")
     import rclpy
@@ -50,7 +58,9 @@ def main():
     for topic in pubs:
         node.create_subscription(Float64, topic, lambda msg, t=topic: forward(msg, t), 1)
     node.create_timer(0.1, stop_if_idle)
-    node.get_logger().info(f"Lunar command bridge ready. Wheel watchdog is {WHEEL_TIMEOUT_S} seconds.")
+    node.get_logger().info(
+        f"Lunar command bridge ready. Wheel watchdog is {WHEEL_TIMEOUT_S} seconds."
+    )
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

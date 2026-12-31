@@ -1,10 +1,13 @@
 include CMakeLists.txt uv.lock .python-version
 recursive-include configs *.toml
 recursive-include docs *.md *.txt *.json *.svg *.jpg *.png *.zip
-recursive-include ros2 *.py *.yaml
+recursive-include ros2 *.py *.yaml *.in *.dsv *.sh
 recursive-include soil CMakeLists.txt *.cc *.hh *.py
 recursive-include tools *.py
 recursive-include web *.css *.html *.js
 include package.xml
 recursive-include launch *.py
 recursive-include examples *.yaml *.urdf *.xacro
+recursive-include cmake *.cmake
+include Dockerfile .dockerignore
+recursive-include docker *.sh

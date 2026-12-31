@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>lunar_gazebo</name>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <description>Lunar terrain, wheel–soil interaction and sensor simulation for Gazebo Jetty.</description>
   <maintainer email="danpasmor@gmail.com">Daniel Pastor</maintainer>
   <license>Apache-2.0</license>
@@ -9,9 +9,21 @@
   <url type="website">https://pastord.github.io/lunar-gazebo/</url>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <build_depend>python3-setuptools</build_depend>
+  <!-- Jazzy uses standalone Jetty. Its default Gazebo vendor packages supply Harmonic. -->
+  <depend condition="$ROS_DISTRO == 'lyrical'">gz_sim_vendor</depend>
+  <depend condition="$ROS_DISTRO == 'lyrical'">gz_common_vendor</depend>
+  <depend condition="$ROS_DISTRO == 'lyrical'">gz_plugin_vendor</depend>
+  <exec_depend condition="$ROS_DISTRO == 'lyrical'">gz_tools_vendor</exec_depend>
+  <exec_depend condition="$ROS_DISTRO == 'lyrical'">gz_transport_vendor</exec_depend>
+  <exec_depend condition="$ROS_DISTRO == 'lyrical'">gz_msgs_vendor</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>
+  <exec_depend>rclpy</exec_depend>
   <exec_depend>ros2launch</exec_depend>
+  <exec_depend>ros2pkg</exec_depend>
+  <exec_depend>ros2run</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
   <exec_depend>xacro</exec_depend>
   <export>
     <build_type>ament_cmake</build_type>

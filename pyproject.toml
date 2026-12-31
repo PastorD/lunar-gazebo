@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lunar-gazebo"
-version = "0.2.0"
+version = "0.3.0"
 description = "Lunar polar terrain, wheel–soil contact and photometric rover sensors for Gazebo Jetty"
 readme = "README.md"
 requires-python = ">=3.11"
