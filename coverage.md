@@ -12,8 +12,9 @@
 | lunar\_sim/live.py           |      357 |      357 |      0.00% |
 | lunar\_sim/materials.py      |       63 |        2 |     96.83% |
 | lunar\_sim/mounts.py         |       69 |        9 |     86.96% |
+| lunar\_sim/obj\_writer.py    |       60 |       30 |     50.00% |
 | lunar\_sim/photometry.py     |      131 |        1 |     99.24% |
-| lunar\_sim/render.py         |      343 |       31 |     90.96% |
+| lunar\_sim/render.py         |      348 |       31 |     91.09% |
 | lunar\_sim/robot.py          |      265 |       25 |     90.57% |
 | lunar\_sim/routes.py         |      195 |       12 |     93.85% |
 | lunar\_sim/rover.py          |      274 |        0 |    100.00% |
@@ -21,8 +22,8 @@
 | lunar\_sim/sdem.py           |       20 |        0 |    100.00% |
 | lunar\_sim/sun.py            |       38 |        0 |    100.00% |
 | lunar\_sim/survey\_report.py |       72 |        3 |     95.83% |
-| lunar\_sim/terrain.py        |      507 |        6 |     98.82% |
+| lunar\_sim/terrain.py        |      510 |        7 |     98.63% |
 | lunar\_sim/timing.py         |       90 |       10 |     88.89% |
 | lunar\_sim/tracks.py         |      127 |        4 |     96.85% |
 | lunar\_sim/world.py          |      409 |       76 |     81.42% |
-| **TOTAL**                    | **3915** |  **618** | **84.21%** |
+| **TOTAL**                    | **3983** |  **649** | **83.71%** |
