@@ -1,7 +1,10 @@
+"""Procedural terrain statistics, tile continuity and rock mesh geometry."""
+
 import gc
 import math
 import weakref
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,12 +12,16 @@ import pytest
 from lunar_sim.terrain import Crater, Level, RollingWindow, Terrain, lifetime_myr
 
 
-def plane(x, y):
+def plane(x: float | np.ndarray, y: float | np.ndarray) -> float | np.ndarray:
+    """Return a linear elevation field with unequal east and north slopes."""
     return 0.031 * x - 0.062 * y + 2
 
 
-def test_cached_features_release_the_dem():
-    def dem(x, y):
+def test_cached_features_release_the_dem() -> None:
+    """Release the source DEM after terrain feature generation."""
+
+    def dem(x: float | np.ndarray, y: float | np.ndarray) -> float | np.ndarray:
+        """Expose a weakly referenced callable for the cache lifetime test."""
         return plane(x, y)
 
     reference = weakref.ref(dem)
@@ -25,7 +32,8 @@ def test_cached_features_release_the_dem():
     assert reference() is None
 
 
-def test_dem_and_optional_pad():
+def test_dem_and_optional_pad() -> None:
+    """Preserve the source elevation except on the requested clear pad."""
     t = Terrain(plane, crater_density=0.0, roughness=0, rock_density=0.0)
     x, y = np.arange(10), np.arange(4)[:, None]
     np.testing.assert_array_equal(t.height(x, y), plane(x, y))
@@ -37,7 +45,8 @@ def test_dem_and_optional_pad():
         Terrain(lambda x, y: np.nan).height(0.0, 0.0)
 
 
-def test_sampling_is_independent_of_bounds_and_input_order():
+def test_sampling_is_independent_of_bounds_and_input_order() -> None:
+    """Check reproducible heights and nonoverlapping rocks across split queries."""
     t = Terrain(plane, seed=13)
     x, y = np.random.default_rng(42).uniform(-15, 15, (2, 20))
     expected = t.height(x, y)
@@ -53,7 +62,8 @@ def test_sampling_is_independent_of_bounds_and_input_order():
             assert math.hypot(r.x - other.x, r.y - other.y) >= (r.diameter + other.diameter) / 2
 
 
-def test_diffusion_and_diameter_dependence():
+def test_diffusion_and_diameter_dependence() -> None:
+    """Verify lifetime scaling and relief decay as craters age."""
     assert lifetime_myr(10) == pytest.approx(133.3)
     assert lifetime_myr(1) < lifetime_myr(2) < lifetime_myr(10)
     young, middle, old = [
@@ -67,7 +77,8 @@ def test_diffusion_and_diameter_dependence():
     assert old.elevation(5.0) == 0.0
 
 
-def test_truncated_counts_and_crater_dependent_ejecta():
+def test_truncated_counts_and_crater_dependent_ejecta() -> None:
+    """Check crater counts and ejecta placement against the size distributions."""
     t = Terrain(plane)
     cs = t.craters(-50, -50, 50, 50)
     for d in (0.5, 1.0, 2.0):
@@ -77,13 +88,14 @@ def test_truncated_counts_and_crater_dependent_ejecta():
     ejecta = [r for r in t.rocks(-22, -22, 22, 22) if r.source is not None]
     assert len(ejecta) > 10
     for rock in ejecta:
+        assert rock.source is not None
         c = by_seed[rock.source]
         q = math.hypot(c.x - rock.x, c.y - rock.y) * 2 / c.diameter
         assert 1 <= q <= 4
         assert 0.07 <= rock.diameter <= min(2.0, 0.17 * c.diameter * q**-0.6)
 
 
-def _check_topology(w):
+def _check_topology(w: RollingWindow) -> None:
     # Every geometric edge is shared by two faces except at the outer boundary.
     edges = Counter()
     normals = {}
@@ -103,6 +115,7 @@ def _check_topology(w):
         area += 0.5 * projected.sum()
         for u, v in ((a, b), (b, c), (c, a)):
             edges.update(tuple(sorted((tuple(p), tuple(q)))) for p, q in zip(u, v))
+    assert w.bounds is not None
     x0, y0, x1, y1 = w.bounds
     assert area == pytest.approx((x1 - x0) * (y1 - y0))
     for (p, q), count in edges.items():
@@ -110,7 +123,8 @@ def _check_topology(w):
         assert count == (1 if exterior else 2)
 
 
-def test_nested_window_stitching_at_partial_and_full_edges():
+def test_nested_window_stitching_at_partial_and_full_edges() -> None:
+    """Keep tile seams closed as the window rolls between resolutions."""
     w = RollingWindow(Terrain(plane), levels=(Level(2, 16, 2), Level(4, 8, 2), Level(8, 8, 2)))
     first, removed = w.update(0, 0)
     assert len(first) == 40 and not removed
@@ -132,7 +146,8 @@ def test_nested_window_stitching_at_partial_and_full_edges():
         RollingWindow(Terrain(plane), levels=(Level(4, 8, 2), Level(9, 8, 2)))
 
 
-def test_obj_and_rock_contact(tmp_path):
+def test_obj_and_rock_contact(tmp_path: Path) -> None:
+    """Check rock support heights and OBJ vertex, UV and normal counts."""
     w = RollingWindow(Terrain(plane, roughness=0.0, crater_density=0.0), levels=(Level(8, 96, 1),))
     tile = w.update(0.0, 0.0)[0][0]
     assert tile._ground(-2.01, -3.3) == pytest.approx(plane(-2.01, -3.3))
@@ -143,15 +158,17 @@ def test_obj_and_rock_contact(tmp_path):
     obj = rocks.write_obj(tmp_path / "out" / "rocks.obj")
     lines = obj.read_text().splitlines()
     for prefix in ("v ", "vn ", "vt "):
-        assert sum(l.startswith(prefix) for l in lines) == len(rocks.vertices)
-    assert sum(l.startswith("f ") for l in lines) == len(rocks.faces)
+        assert sum(line.startswith(prefix) for line in lines) == len(rocks.vertices)
+    assert sum(line.startswith("f ") for line in lines) == len(rocks.faces)
 
 
-def test_transition_to_the_outer_dem_at_a_rolled_position():
+def test_transition_to_the_outer_dem_at_a_rolled_position() -> None:
+    """Match every outer tile vertex to the distant terrain mesh."""
     from lunar_sim.world import backdrop
 
     w = RollingWindow(Terrain(plane), levels=(Level(2, 20, 2), Level(4, 8, 2), Level(8, 8, 2)))
     w.update(11.0, -7.0)
+    assert w.bounds is not None
     x0, y0, x1, y1 = w.bounds
     edges = {}
     for tile in w.tiles.values():
@@ -165,7 +182,8 @@ def test_transition_to_the_outer_dem_at_a_rolled_position():
     assert not edges
 
 
-def test_rock_resolution_follows_pitch_and_diameter():
+def test_rock_resolution_follows_pitch_and_diameter() -> None:
+    """Retain coarse vertices and rock dimensions as triangle counts grow."""
     from lunar_sim.terrain import Rock, _boulder
 
     for d, counts in [
@@ -190,7 +208,8 @@ def test_rock_resolution_follows_pitch_and_diameter():
             np.testing.assert_array_equal(actual, other)
 
 
-def test_rock_topology_uv_and_welded_normals():
+def test_rock_topology_uv_and_welded_normals() -> None:
+    """Verify UV seams, shared normals and closed spherical topology."""
     from lunar_sim.terrain import Mesh, Rock, _boulder
 
     for d in [0.09, 0.45]:
@@ -215,7 +234,8 @@ def test_rock_topology_uv_and_welded_normals():
         assert len(np.unique(groups)) - len(edges) // 2 + len(f) == 2
 
 
-def test_reloading_rock_tiles_restores_the_same_mesh():
+def test_reloading_rock_tiles_restores_the_same_mesh() -> None:
+    """Reproduce identical mesh buffers after a tile is evicted and reloaded."""
     w = RollingWindow(Terrain(plane, clear_radius=2.4), levels=(Level(8, 128, 1),))
     tile = w.update(0, 0)[0][0]
     before = tile.rock_mesh()

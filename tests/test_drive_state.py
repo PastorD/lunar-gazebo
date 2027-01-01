@@ -1,5 +1,7 @@
 """Offline articulated motion and ideal inertial measurements in rover coordinates."""
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
@@ -8,17 +10,25 @@ from lunar_sim.rover import Rover
 from lunar_sim.terrain import Terrain
 
 
-def line():
+def line() -> dict[str, np.ndarray]:
+    """Return a ten-metre straight route with uniform station spacing."""
     s = np.linspace(0, 10, 401)
     return {"s": s, "x": s, "y": s * 0, "heading": s * 0, "curvature": s * 0}
 
 
-def states(route, ground=lambda x, y: 0.0):
+def states(
+    route: dict[str, np.ndarray],
+    ground: Callable[[np.ndarray, np.ndarray], float | np.ndarray] = lambda x, y: 0.0,
+) -> list[
+    tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, float], dict[str, float]]
+]:
+    """Sample rover motion at 20 Hz on a prescribed height field."""
     t = Terrain(ground, crater_density=0, roughness=0)
     return list(generate_motion(route, t, Rover(), speed=1, hz=20))
 
 
-def test_level_run_and_rest():
+def test_level_run_and_rest() -> None:
+    """Check the speed ramps, wheel travel and gravity at each stop."""
     samples = states(line())
     np.testing.assert_allclose(np.diff([t[0] for t in samples]), 1 / 20)
     xyz = np.array([s[1][:3, 3] for s in samples])
@@ -41,7 +51,8 @@ def test_level_run_and_rest():
         assert positions[wheel + "_joint"] == pytest.approx(10 / 0.26)
 
 
-def test_body_and_imu_follow_plane():
+def test_body_and_imu_follow_plane() -> None:
+    """Align the body normal and inertial measurements with a tilted plane."""
     samples = states(line(), lambda x, y: 0.15 * x - 0.1 * y)
     _, pose, vel, omega, force, joints, _ = samples[len(samples) // 2]
     normal = np.array([-0.15, 0.1, 1.0])
@@ -54,7 +65,8 @@ def test_body_and_imu_follow_plane():
     assert abs(joints["rocker_left_joint"]) < 1e-5
 
 
-def test_turn_through_pi():
+def test_turn_through_pi() -> None:
+    """Keep yaw rate continuous across the wrap and steer into the curve."""
     route = line()
     theta = route["s"] / 10 + np.pi - 0.5
     route.update(
@@ -73,16 +85,18 @@ def test_turn_through_pi():
     assert rates["middle_right_wheel_joint"] > rates["middle_left_wheel_joint"] > 0
 
 
-def test_one_sided_bump():
+def test_one_sided_bump() -> None:
+    """Check opposite rocker motion when the left wheels climb a bump."""
     samples = states(line(), lambda x, y: 0.12 * np.exp(-(((x - 5) / 0.45) ** 2)) * (y > 0))
     left = np.array([s[5]["rocker_left_joint"] for s in samples])
     right = np.array([s[5]["rocker_right_joint"] for s in samples])
     np.testing.assert_allclose(left, -right)
-    assert np.max(abs(left)) > 0.025
+    assert np.max(np.abs(left)) > 0.025
     assert np.max(np.abs([s[5]["bogie_left_joint"] for s in samples])) > 0.08
 
 
-def test_short_drive_has_no_instantaneous_cruise_jump():
+def test_short_drive_has_no_instantaneous_cruise_jump() -> None:
+    """Limit acceleration on routes too short for the requested cruise speed."""
     run = {k: v[:41] for k, v in line().items()}
     motion = states(run)
     assert motion[-1][1][0, 3] == pytest.approx(1.0)

@@ -1,3 +1,5 @@
+"""Radiance, reciprocity and parameter checks for lunar reflectance models."""
+
 from math import cos, exp, log, pi, radians, sqrt
 
 import numpy as np
@@ -13,7 +15,8 @@ from lunar_sim.photometry import (
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_direct_only_visibility_and_vector_directions(model):
+def test_direct_only_visibility_and_vector_directions(model: str) -> None:
+    """Mask occluded and back-facing samples and scale lit radiance."""
     normals = np.array([[0, 0, 2], [0, 0, -1], [1, 0, 0], [0, 0, 0]])
     sun = [0, 0, 3]
     view = [0, 0, 1]
@@ -27,7 +30,8 @@ def test_direct_only_visibility_and_vector_directions(model):
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_broadcast_and_grazing(model):
+def test_broadcast_and_grazing(model: str) -> None:
+    """Keep the full grid of low-angle illumination and views finite."""
     altitude = np.deg2rad([0.0001, 1, 15, 80, 90])
     x, z = np.cos(altitude), np.sin(altitude)
     sun = np.stack([x, x * 0, z], axis=-1)
@@ -41,7 +45,8 @@ def test_broadcast_and_grazing(model):
 
 
 @pytest.mark.parametrize("model", ["hapke", "shkuratov", "lambert", "lommel_seeliger"])
-def test_brdf_reciprocity(model):
+def test_brdf_reciprocity(model: str) -> None:
+    """Swap source and observer directions in reciprocal reflectance models."""
     # A reciprocal BRDF gives equal I/F divided by cos(incidence) when
     # exchanging light and camera. The two NAC regressions do not impose it.
     rng = np.random.default_rng(2026)
@@ -53,7 +58,8 @@ def test_brdf_reciprocity(model):
     np.testing.assert_allclose(a, b, atol=1e-12)
 
 
-def test_lroc_nac_usgs_coefficients_in_degrees():
+def test_lroc_nac_usgs_coefficients_in_degrees() -> None:
+    """Check the angle convention and coefficient order of the NAC fits."""
     # Use distinct i, e, g to detect interchanged incidence and emission.
     u, v, g = cos(radians(25)), cos(radians(40)), radians(47)
     assert radiance_factor(u, v, g, "lroc4") == pytest.approx(0.053388864544)
@@ -62,7 +68,8 @@ def test_lroc_nac_usgs_coefficients_in_degrees():
     assert radiance_factor(cos(pi / 6), 1, pi / 6, "lroc4") == pytest.approx(0.050752157888)
 
 
-def test_shkuratov_disk_at_bisector_and_opposition():
+def test_shkuratov_disk_at_bisector_and_opposition() -> None:
+    """Match the phase function at the bisector and at zero phase."""
     p = ShkuratovParameters.lola_1064(normal_albedo=0.25)
     g = pi / 3
     # At beta=0 and gamma=g/2, Akimov disk equals unity.
@@ -72,7 +79,8 @@ def test_shkuratov_disk_at_bisector_and_opposition():
     assert radiance_factor(0.4, 0.4, 0, "shkuratov", parameters=p) == pytest.approx(0.25)
 
 
-def test_shkuratov_off_plane_disk():
+def test_shkuratov_off_plane_disk() -> None:
+    """Compare the Akimov disk term to its off-plane analytic expression."""
     g, beta, gamma = np.deg2rad([61, 28, -10])
     u, v = cos(beta) * cos(g - gamma), cos(beta) * cos(gamma)
     p = ShkuratovParameters(normal_albedo=1, mu1=0, mu2=0)
@@ -85,7 +93,8 @@ def test_shkuratov_off_plane_disk():
     assert radiance_factor(u, v, g, "shkuratov", parameters=p) == pytest.approx(disk)
 
 
-def test_hapke_smooth_opposition_and_zero_albedo():
+def test_hapke_smooth_opposition_and_zero_albedo() -> None:
+    """Verify the smooth isotropic limit and the zero-albedo case."""
     # Isotropic particles with no surge and normal geometry give w H(1)^2/8.
     p = HapkeParameters(w=0.5, b=0, b0=0, roughness_deg=0)
     r = (1 - sqrt(0.5)) / (1 + sqrt(0.5))
@@ -94,14 +103,16 @@ def test_hapke_smooth_opposition_and_zero_albedo():
     assert radiance_factor(1, 1, 0, parameters=HapkeParameters(w=0)) == 0
 
 
-def test_hapke_highland_regression():
+def test_hapke_highland_regression() -> None:
+    """Preserve highland radiance at grazing incidence and opposition."""
     # Near-horizon light and a large emission angle exercise shadowing.
     value = radiance_factor(cos(radians(89)), cos(radians(70)), radians(50))
     assert value == pytest.approx(0.00345296797456)
     assert radiance_factor(1, 1, 0) == pytest.approx(0.206902046367)
 
 
-def test_invalid_input():
+def test_invalid_input() -> None:
+    """Reject invalid directions, phases and model parameters."""
     with pytest.raises(ValueError):
         radiance_factor(0.5, 1, 60, "lroc4")
     with pytest.raises(ValueError):

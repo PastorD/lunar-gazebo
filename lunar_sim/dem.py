@@ -10,13 +10,16 @@ import tempfile
 import zlib
 from functools import lru_cache, partial
 from pathlib import Path
+from typing import IO
 from urllib.request import Request, urlopen
 
 import numpy as np
+from numpy.typing import ArrayLike
 from PIL import Image
+from PIL.TiffImagePlugin import TiffImageFile
 from scipy.ndimage import distance_transform_edt, map_coordinates, spline_filter
 
-from .sdem import FINE
+from .sdem import FINE, Region
 
 R = 1_737_400.0
 BASE = (
@@ -36,7 +39,7 @@ SITES = {
 }
 
 
-def _elevation_member(region, target):
+def _elevation_member(region: Region, target: IO[bytes]) -> None:
     """Fetch only one elevation file. Refuse unbounded multi-GB ZIP responses."""
     start = region.offset
     end = start + region.compressed_size - 1
@@ -66,11 +69,12 @@ def _elevation_member(region, target):
             raise ValueError(f"Bad elevation stream in {region.archive}")
 
 
-def _read_sdem(path, region):
+def _read_sdem(path: Path, region: Region) -> np.ndarray:
     """Decode tiled floating-point GeoTIFFs with the libtiff floating-point predictor."""
     with Image.open(path) as image:
         if (
-            image.mode != "F"
+            not isinstance(image, TiffImageFile)
+            or image.mode != "F"
             or image.size != (region.width, region.height)
             or image.tag_v2.get(33550) != (5, 5, 0)
             or image.tag_v2.get(33922) != (0, 0, 0, region.west, region.north, 0)
@@ -79,12 +83,13 @@ def _read_sdem(path, region):
         return np.asarray(image)
 
 
-def download(url, path, checksum, *, region=None):
+def download(url: str, path: Path, checksum: str, *, region: Region | None = None) -> Path:
     """Validate cached and incoming data. A partial response cannot replace a grid."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    def digest(p):
+    def digest(p: Path) -> str:
+        """Hash the complete file before accepting it into the cache."""
         with p.open("rb") as f:
             return hashlib.file_digest(f, "sha256").hexdigest()
 
@@ -107,22 +112,24 @@ def download(url, path, checksum, *, region=None):
     return path
 
 
-def project(latitude, longitude, east=0.0, north=0.0):
+def project(
+    latitude: float, longitude: float, east: ArrayLike = 0.0, north: ArrayLike = 0.0
+) -> tuple[np.ndarray | float, np.ndarray | float]:
     """Ray from lunar center through the local tangent plane, stereographic to MOON_ME."""
     if not (-90 <= latitude <= -80.2 and -180 <= longitude <= 180):
         raise ValueError("supported coordinates are 80.2–90° S, longitude ±180° east")
-    p, l = np.radians([latitude + 90, longitude])
+    p, lon = np.radians([latitude + 90, longitude])
     a, b = math.cos(p), math.sin(p)
     e, n = np.asarray(east, dtype=float), np.asarray(north, dtype=float)
     k = (2 * R) / (np.sqrt(R**2 + e * e + n * n) + R * a - n * b)
     q = R * b + n * a
-    return k * (e * math.cos(l) + q * math.sin(l)), k * (q * math.cos(l) - e * math.sin(l))
+    return k * (e * math.cos(lon) + q * math.sin(lon)), k * (q * math.cos(lon) - e * math.sin(lon))
 
 
-def fine_site(x, y):
+def fine_site(x: float, y: float) -> str | None:
     """Choose one region at spawn, preferring the largest interior margin in overlaps."""
     margins = {s: region.margin(x, y) for s, region in FINE.items()}
-    site = max(margins, key=margins.get)
+    site = max(margins, key=margins.__getitem__)
     return site if margins[site] > 5 else None
 
 
@@ -133,7 +140,9 @@ _BLOCK = 256
 _HALO = 24
 
 
-def _coefficients(source, fine, row, col):
+def _coefficients(
+    source: np.ndarray, fine: bool, row: int, col: int
+) -> tuple[np.ndarray | None, np.ndarray | None]:
     values = source[
         max(0, row - _HALO) : row + _BLOCK + _HALO,
         max(0, col - _HALO) : col + _BLOCK + _HALO,
@@ -155,12 +164,14 @@ def _coefficients(source, fine, row, col):
 class _CubicGrid:
     """Bounded cache of interpolating B-spline coefficients for a read-only DEM."""
 
-    def __init__(self, source, fine):
+    def __init__(self, source: np.ndarray, fine: bool) -> None:
         self.source = source
         # Avoid prefiltering the full 7600² regional DEM (~441 MiB in float64).
         self.block = lru_cache(maxsize=64)(partial(_coefficients, source, fine))
 
-    def __call__(self, u, v, fallback=None):
+    def __call__(
+        self, u: np.ndarray, v: np.ndarray, fallback: np.ndarray | None = None
+    ) -> np.ndarray:
         """Sample in-bounds coordinates, blending toward the regional DEM at voids."""
         shape = u.shape
         u, v = u.ravel(), v.ravel()
@@ -185,6 +196,7 @@ class _CubicGrid:
             coords = np.array([v[group] - max(0, row - _HALO), u[group] - max(0, col - _HALO)])
             values = map_coordinates(coeff, coords, order=3, mode="mirror", prefilter=False)
             if valid is not None:
+                assert fallback is not None
                 # C1 weights on each axis avoid introducing a new step at a void.
                 cell = np.floor(coords)
                 t = coords - cell
@@ -196,12 +208,14 @@ class _CubicGrid:
 
 
 class PolarDEM:
-    def __init__(self, latitude, longitude, cache, fine=True):
+    """Sample regional and high-resolution elevation relative to the spawn site."""
+
+    def __init__(self, latitude: float, longitude: float, cache: Path, fine: bool = True) -> None:
         self.lat, self.lon = latitude, longitude
         x, y = project(latitude, longitude)
         base = download(BASE, Path(cache) / "ldem.img", BASE_SHA)
         self.grid = np.memmap(base, mode="r", dtype="<i2", shape=(7600, 7600))
-        self.site = fine_site(x, y) if fine else None
+        self.site = fine_site(float(x), float(y)) if fine else None
         self.product = "PGDA 104" if self.site else "LOLA 80 m"
         self.sources = {BASE: BASE_SHA}
         if self.site:
@@ -213,22 +227,27 @@ class PolarDEM:
         self.datum = float(self.absolute(x, y))
 
     @property
-    def grid(self):
+    def grid(self) -> np.ndarray:
+        """Return the regional LOLA elevation raster."""
         return self._regional.source
 
     @grid.setter
-    def grid(self, source):
+    def grid(self, source: np.ndarray) -> None:
+        """Replace the regional raster and invalidate its interpolation cache."""
         self._regional = _CubicGrid(source, fine=False)
 
     @property
-    def detail(self):
+    def detail(self) -> np.ndarray:
+        """Return the local high-resolution elevation raster."""
         return self._fine.source
 
     @detail.setter
-    def detail(self, source):
+    def detail(self, source: np.ndarray) -> None:
+        """Replace the fine raster and invalidate its interpolation cache."""
         self._fine = _CubicGrid(source, fine=True)
 
-    def absolute(self, x, y):
+    def absolute(self, x: ArrayLike, y: ArrayLike) -> np.ndarray:
+        """Blend both elevation grids at projected coordinates in metres."""
         x, y = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
         u, v = 3799.5 + x / 80.0, 3799.5 - y / 80.0
         covered = (u >= 0) & (v >= 0) & (u <= 7599) & (v <= 7599)
@@ -248,16 +267,23 @@ class PolarDEM:
                 z[mask] += t * t * (3 - 2 * t) * np.where(valid, q - z[mask], 0.0)
         return z
 
-    def __call__(self, east, north):
+    def __call__(self, east: ArrayLike, north: ArrayLike) -> np.ndarray:
+        """Convert east and north offsets to local heights including lunar curvature."""
         x, y = project(self.lat, self.lon, east, north)
         h = self.absolute(x, y)
         # Express spherical elevations in a local Cartesian frame. At 80 km,
         # omitting curvature would raise the horizon by about 1.3 degrees.
-        return (R + h) * (R / np.sqrt(R * R + np.square(east) + np.square(north))) - (
-            R + self.datum
-        )
+        return (R + h) * (
+            R / np.sqrt(R * R + np.square(np.asarray(east)) + np.square(np.asarray(north)))
+        ) - (R + self.datum)
 
-    def horizon(self, azimuth_deg, radius, height=2.0, center=(0.0, 0.0)):
+    def horizon(
+        self,
+        azimuth_deg: ArrayLike,
+        radius: float,
+        height: float = 2.0,
+        center: tuple[float, float] = (0.0, 0.0),
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Direct DEM profile. Returns elevation (degrees), ridge distance, coverage."""
         az = np.radians(np.atleast_1d(azimuth_deg))[:, None]
         r = np.r_[

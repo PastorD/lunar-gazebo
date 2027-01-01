@@ -1,5 +1,7 @@
 """Chassis spotlights shared by Gazebo and the ray-traced camera model."""
 
+from __future__ import annotations
+
 import xml.etree.ElementTree as ET
 from math import cos, radians
 
@@ -16,7 +18,7 @@ PITCH = radians(16)
 MOUNTS = (("left", (0.90, 0.46, 0.33)), ("right", (0.90, -0.46, 0.33)))
 
 
-def beam(distance, cosine, intensity):
+def beam(distance: np.ndarray | float, cosine: np.ndarray | float, intensity: float) -> np.ndarray:
     """Irradiance relative to the unobstructed Sun at normal incidence."""
     inner, outer = cos(INNER / 2), cos(OUTER / 2)
     fraction = np.clip((cosine - outer) / (inner - outer), 0, 1) ** FALLOFF
@@ -24,13 +26,15 @@ def beam(distance, cosine, intensity):
     return np.where(distance < RANGE, intensity / SUN_INTENSITY * fraction / attenuation, 0.0)
 
 
-def world_lamps(base, intensity):
+def world_lamps(
+    base: np.ndarray, intensity: float
+) -> tuple[tuple[np.ndarray, np.ndarray, float], ...]:
     """Return world-space source positions and axes at the exposure timestamp."""
     axis = base[:3, :3] @ np.array([cos(PITCH), 0, -np.sin(PITCH)])
     return tuple((base[:3, :3] @ xyz + base[:3, 3], axis, intensity) for _, xyz in MOUNTS)
 
 
-def add_lights(robot, intensity):
+def add_lights(robot: ET.Element, intensity: float) -> None:
     """Attach spotlights to base_link through Gazebo's URDF extension."""
     mount = ET.SubElement(robot, "gazebo", reference="base_link")
     for side, (x, y, z) in MOUNTS:

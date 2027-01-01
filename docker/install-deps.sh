@@ -8,6 +8,8 @@ case "$1" in
   runtime)
     packages=(ca-certificates tini libegl1 libgl1-mesa-dri libegl-mesa0 libgl1 libgomp1
       "$ros-ros2launch" "$ros-ros2pkg" "$ros-ros2run" "$ros-ros2topic" "$ros-xacro"
+      "$ros-ros2bag" "$ros-rosbag2-storage-mcap" "$ros-tf2-msgs" "$ros-nav-msgs"
+      "$ros-sensor-msgs" "$ros-geometry-msgs" "$ros-rosgraph-msgs" "$ros-builtin-interfaces"
       "$ros-std-msgs" "$ros-rclpy" "$ros-ament-index-python")
     case "$ROS_DISTRO" in
       lyrical)

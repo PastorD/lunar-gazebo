@@ -8,7 +8,9 @@ option(LUNAR_BUILD_GZ "Build the Gazebo Jetty soil system" ON)
 # Independent of Gazebo and the Python ABI, also usable for offline renders.
 add_library(LunarObj SHARED ObjWriter.cc)
 target_compile_features(LunarObj PRIVATE cxx_std_17)
-install(TARGETS LunarObj LIBRARY DESTINATION lib)
+add_library(LunarRoute SHARED Route.cc)
+target_compile_features(LunarRoute PRIVATE cxx_std_17)
+install(TARGETS LunarObj LunarRoute LIBRARY DESTINATION lib)
 
 add_library(lunar_contact STATIC Soil.cc)
 target_compile_features(lunar_contact PUBLIC cxx_std_17)

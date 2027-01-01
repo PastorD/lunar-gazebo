@@ -8,10 +8,12 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from collections import deque
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
 from lunar_sim.render import RaySensors, display
@@ -31,15 +33,22 @@ class Bowl:
     sources = ()
     datum = 0
 
-    def __call__(self, x, y):
+    def __call__(
+        self, x: NDArray[np.float64] | float, y: NDArray[np.float64] | float
+    ) -> NDArray[np.float64] | np.float64:
+        """Return the height of the depression beneath the left wheel path."""
         return -0.30 * np.maximum(0, 1 - (x * x + (y - 0.89) ** 2) / 1.2**2) ** 2
 
-    def horizon(self, az, radius):
+    def horizon(
+        self, az: NDArray[np.float64] | float, radius: float
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
+        """Return a flat, unobstructed horizon for each requested azimuth."""
         zeros = np.zeros_like(np.atleast_1d(az))
         return zeros, zeros + radius, zeros == 0
 
 
-def example(out, width):
+def example(out: Path, width: int) -> Scene:
+    """Build the controlled SCM bowl with the left stereo camera enabled."""
     cfg = Config(
         out=out,
         width=width,
@@ -58,27 +67,37 @@ def example(out, width):
     return scene
 
 
-def inspection_world(scene):
+def inspection_world(scene: Scene) -> Path:
+    """Replace the rover with an overhead camera for a fixed view of the tracks."""
     file = scene.build()
     root = ET.parse(file)
     world = root.find("world")
     # Replace the rover with a fixed copy of its left camera, keeping its optics.
     # This isolates the difference due to the actual wheel contact snapshots.
-    world.remove(world.find("include"))
+    assert world is not None and scene.rover is not None
+    rover = world.find("include")
+    assert rover is not None
+    world.remove(rover)
     model = ET.SubElement(world, "model", name="inspection")
     tag(model, "static", "true")
     tag(model, "pose", " ".join(map(str, (0, 0, HEIGHT, *ROTATION))))
     sensor = deepcopy(scene.rover.sensors[CAM])
-    sensor.find("pose").text = "0 0 0 0 0 0"
-    sensor.find("camera/image/width").text = str(scene.cfg.width)
-    sensor.find("camera/image/height").text = str(round(scene.cfg.width * 9 / 16))
+    for path, value in (
+        ("pose", "0 0 0 0 0 0"),
+        ("camera/image/width", str(scene.cfg.width)),
+        ("camera/image/height", str(round(scene.cfg.width * 9 / 16))),
+    ):
+        node = sensor.find(path)
+        assert node is not None
+        node.text = value
     ET.SubElement(model, "link", name="camera_link").append(sensor)
     ET.indent(root)
     root.write(file)
     return file
 
 
-def photo(scene, label):
+def photo(scene: Scene, label: str) -> tuple[NDArray[np.uint8], NDArray[np.float32]]:
+    """Capture the Hapke inspection image and its slant ranges."""
     pose = transform((0, 0, HEIGHT), ROTATION)
     ray = RaySensors(scene)
     try:
@@ -90,7 +109,10 @@ def photo(scene, label):
         ray.close()
 
 
-def native(scene, world, apply):
+def native(
+    scene: Scene, world: Path, apply: Callable[[], None]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Capture native grayscale frames before and after the surface update."""
     from lunar_sim.live import Bridge
 
     env = os.environ.copy()
@@ -102,7 +124,8 @@ def native(scene, world, apply):
         [*cmd, "-s", "--headless-rendering", "-r", str(world)], start_new_session=True, env=env
     )
 
-    def capture(label):
+    def capture(label: str) -> NDArray[np.float64]:
+        """Capture a stable camera frame after the terrain update."""
         # Exclude frames queued before UserCommands completed.
         deadline = time.monotonic() + 60
         frames = deque(maxlen=5)
@@ -136,10 +159,14 @@ def native(scene, world, apply):
                 proc.wait()
 
 
-def regions(scene):
+def regions(scene: Scene) -> dict[str, NDArray[np.bool_]]:
+    """Map the track test regions into image masks with the camera field of view."""
     w = scene.cfg.width
     h = round(w * 9 / 16)
-    fov = float(scene.rover.sensors[CAM].findtext("camera/horizontal_fov"))
+    assert scene.rover is not None
+    aperture = scene.rover.sensors[CAM].findtext("camera/horizontal_fov")
+    assert aperture is not None
+    fov = float(aperture)
     scale = HEIGHT * 2 * np.tan(fov / 2) / w
     v, u = np.mgrid[:h, :w]
     x, y = (u + 0.5 - w / 2) * scale, (h / 2 - v - 0.5) * scale
@@ -152,12 +179,17 @@ def regions(scene):
     }
 
 
-def run(out, fixture, width=640, gazebo=False):
+def run(
+    out: Path, fixture: Path, width: int = 640, gazebo: bool = False
+) -> dict[str, dict[str, float]]:
+    """Check deformation and pixel changes inside and outside the unloaded gap."""
     scene = example(out, width)
     world = inspection_world(scene)
     before, initial = photo(scene, "before")
 
-    def apply():
+    def apply() -> None:
+        """Generate and apply the controlled deformation snapshot."""
+        assert scene.tracks is not None and scene.tracks.path is not None
         subprocess.run([fixture, scene.tracks.path], check=True)
 
     images = {}
@@ -180,7 +212,7 @@ def run(out, fixture, width=640, gazebo=False):
     (out / "tracks.json").write_text(text + "\n")
     for k in masks:
         if k == "left_gap":
-            assert np.max(abs(depth[masks[k]])) < 0.01
+            assert np.max(np.abs(depth[masks[k]])) < 0.01
         else:
             assert 11 < report["depression_mm"][k] < 13
     for name in images:

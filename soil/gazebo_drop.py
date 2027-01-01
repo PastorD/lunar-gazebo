@@ -11,6 +11,7 @@ from xml.sax.saxutils import escape
 
 
 def check_deformation(work: Path) -> dict[tuple[int, int], float]:
+    """Validate the SCM snapshot and return the residual depth at each cell."""
     data = (work / "deformation.bin").read_bytes()
     magic, pitch, timestamp = struct.unpack_from("<8sdd", data)
     if magic != b"LSCM0001" or pitch != 0.02 or timestamp <= 0:
@@ -22,6 +23,7 @@ def check_deformation(work: Path) -> dict[tuple[int, int], float]:
 
 
 def run_gazebo(plugin: Path, world: Path, iterations: int) -> None:
+    """Run a fixed number of physics steps on an isolated Gazebo partition."""
     env = os.environ.copy()
     key = "GZ_SIM_SYSTEM_PLUGIN_PATH"
     env[key] = os.pathsep.join([str(plugin.parent), env.get(key, "")])
@@ -36,6 +38,7 @@ def run_gazebo(plugin: Path, world: Path, iterations: int) -> None:
 
 
 def test_drop(plugin: Path, work: Path) -> None:
+    """Check tire equilibrium, rocker coupling and permanent soil deformation."""
     raster = work / "flat.bin"
     raster.write_bytes(b"2 2 -10 -10 20\n" + bytes(16))
     modes = ("bekker-wong", "scm")

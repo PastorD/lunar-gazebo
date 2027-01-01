@@ -1,23 +1,29 @@
 """North-up DEM hillshade and a self-contained, selectable route overview."""
 
+from __future__ import annotations
+
 import base64
 import io
 import json
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from string import Template
+from typing import Any
 
 import numpy as np
 from PIL import Image
 
+from .world import ElevationModel, Scene
+
 PALETTE = ("#ffba61", "#6febf5", "#c5eb8b", "#d4b8ff", "#ff8e86", "#65b6ff")
 
 
-def _encode(data):
+def _encode(data: bytes) -> str:
     return base64.b64encode(data).decode()
 
 
-def hillshade(dem, bounds, width, height):
+def hillshade(dem: ElevationModel, bounds: tuple[float, ...], width: int, height: int) -> str:
     """Fixed NW cartographic illumination of the measured surface, north at top."""
     w, s, e, n = bounds
     x = np.linspace(w, e, width)
@@ -36,12 +42,12 @@ def hillshade(dem, bounds, width, height):
     return _encode(buf.getvalue())
 
 
-def _scale(length):
+def _scale(length: float) -> float:
     base = 10 ** math.floor(math.log10(length / 4))
     return max(a * base for a in (1, 2, 5) if a * base <= length / 4)
 
 
-def _map(scene, meta, paths):
+def _map(scene: Scene, meta: dict[str, Any], paths: Mapping[str, np.ndarray]) -> str:
     west, south, east, north = meta["config"]["area_m"]
     dx, dy = east - west, north - south
     scale = 1024 / max(dx, dy)
@@ -113,7 +119,8 @@ def _map(scene, meta, paths):
     return "".join(svg)
 
 
-def report(out, scene, meta):
+def report(out: Path, scene: Scene, meta: dict[str, Any]) -> None:
+    """Write an interactive route report and a standalone SVG overview."""
     with np.load(out / "paths.npz") as paths:
         svg = _map(scene, meta, paths)
     (out / "overview.svg").write_text(svg)

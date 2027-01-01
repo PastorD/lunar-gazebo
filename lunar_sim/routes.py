@@ -1,14 +1,44 @@
 """Smooth waypoint pairs using the traverse planner in a local chord-aligned frame."""
 
+from __future__ import annotations
+
+import ctypes as ct
 import math
+import warnings
 from collections import Counter
+from collections.abc import Callable, Iterator
+from functools import lru_cache
+from typing import TypedDict
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 from scipy.interpolate import BSpline
 from scipy.ndimage import gaussian_filter, map_coordinates
-from scipy.spatial import cKDTree
 
-from .terrain import FIXED_DIAMETER
+# SciPy exports this Cython class via a star import without a stub.
+from scipy.spatial import cKDTree  # ty: ignore[missing-module-member]
+
+from .obj_writer import _path
+from .terrain import FIXED_DIAMETER, Terrain
+
+FloatArray = NDArray[np.float64]
+IndexArray = NDArray[np.int32]
+Route = dict[str, FloatArray]
+
+
+class RouteStats(TypedDict):
+    """Waypoint coordinates, lengths and safety checks for one accepted route."""
+
+    start: list[float]
+    end: list[float]
+    straight_length_m: float
+    horizontal_length_m: float
+    min_turn_radius_m: float | None
+    max_slope_deg: float
+    min_clearance_m: float | None
+    planned_intrusions: int
+    straight_intrusions: int
+
 
 ROVER = 1.94  # bounding disk radius, metres
 CRATER_D = 2.5
@@ -23,16 +53,58 @@ M = np.arange(-14, 15)  # lateral change in cells per knot
 DM = np.arange(-6, 7)  # second difference in cells
 
 
-def _search(cost, n, y0):
-    """Minimise cost over lateral position, outgoing increment and change in increment."""
-    j, k, l = np.ix_(np.arange(len(Y)), np.arange(len(M)), np.arange(len(DM)))
-    m, a = M[k], DM[l]
+@lru_cache(maxsize=1)
+def _native_step() -> Callable[..., int] | None:
+    """Load the optional route reducer once, falling back for Python-only installs."""
+    path = _path("LunarRoute")
+    if not path.is_file():
+        return None
+    try:
+        step = ct.CDLL(str(path)).lunar_route_step_v1
+    except (OSError, AttributeError) as error:
+        warnings.warn(f"Falling back to NumPy route search: {error}", RuntimeWarning, stacklevel=2)
+        return None
+    flags = ("C_CONTIGUOUS", "ALIGNED")
+    grid = np.ctypeslib.ndpointer(np.float64, ndim=2, flags=flags)
+    step.argtypes = [
+        ct.c_size_t,
+        ct.c_size_t,
+        ct.c_size_t,
+        ct.c_size_t,
+        np.ctypeslib.ndpointer(np.int32, ndim=3, flags=flags),
+        np.ctypeslib.ndpointer(np.float64, ndim=3, flags=flags),
+        np.ctypeslib.ndpointer(np.int32, ndim=4, flags=flags),
+        grid,
+        grid,
+        grid,
+        np.ctypeslib.ndpointer(np.int32, ndim=2, flags=flags),
+    ]
+    step.restype = ct.c_int
+    return step
+
+
+def _choose_step(distance: float) -> Callable[..., int] | None:
+    """Keep long chords on NumPy because their full planner timings varied."""
+    # Allow for roundoff when the requested 100 m chord is rotated into ENU.
+    if distance > 100.0 and not math.isclose(distance, 100.0, rel_tol=0.0, abs_tol=1e-10):
+        return None
+    return _native_step()
+
+
+@lru_cache(maxsize=1)
+def _stencil(y0: float) -> tuple[IndexArray, FloatArray, FloatArray, IndexArray]:
+    """Reuse the same predecessor, penalty and spline tables across all routes."""
+    j, k, change = np.ix_(np.arange(len(Y)), np.arange(len(M)), np.arange(len(DM)))
+    m, a = M[k], DM[change]
     prev_k = k + a
     incoming = m + a
     prev_j = j - incoming
     valid = (prev_j >= 0) & (prev_j < len(Y)) & (prev_k >= 0) & (prev_k < len(M))
-    prev = np.clip(prev_j, 0, len(Y) - 1), np.clip(prev_k, 0, len(M) - 1)
-    penalty = 0.02 * m**2 + 0.165 * a**2
+    prev = np.ravel_multi_index((prev_j, prev_k), (len(Y), len(M)), mode="clip").astype("i")
+    penalty = np.where(valid, 0.02 * m**2 + 0.165 * a**2, np.inf)
+    # A zero second difference puts the interpolated endpoint exactly
+    # on its control, with the endpoint tangent still free to turn.
+    endpoint = np.where((Y[j] == 0) & (a == 0), penalty, np.inf)
 
     # Approximate the adjacent half-spans with a linear continuation of the
     # known three controls. The exact spline is checked after backtracking.
@@ -42,27 +114,52 @@ def _search(cost, n, y0):
         factor = (1 + t) ** 3 / 6 if t <= 0 else (1 + 3 * t + 3 * t**2 - t**3) / 6
         dy = t * incoming - a * factor
         q = np.rint(((Y[j] - y0) / DY + dy) * 2).astype("i")
-        samples.append((it, q))
+        samples.append(q)
+    return prev, penalty, endpoint, np.stack(samples)
 
-    history = []
+
+def _search(
+    cost: FloatArray, n: int, y0: float, *, step: Callable[..., int] | None = None
+) -> FloatArray | None:
+    """Minimise cost over lateral position, outgoing increment and change in increment."""
+    if cost.ndim != 2 or len(cost) != 12 * n + 1 or n < 1:
+        raise ValueError("Expected 12 cost intervals per spline span")
+    prev, penalty, endpoint, samples = _stencil(y0)
+    # Pad the first and last half-spans with zero costs. Each row shared
+    # by two adjacent spans contributes half its cost to each.
+    padded = np.pad(np.ascontiguousarray(cost, dtype=float), ((6, 6), (0, 0)))
+    padded[::12] *= 0.5
+    history = np.empty((n + 1, len(Y), len(M)), dtype="i")
     total = np.zeros((len(Y), len(M)))
-    for i in range(n + 1):
-        values = total[prev] + penalty
-        for it, q in samples:
-            row = i * 12 + it
-            if 0 <= row < len(cost):
-                values += cost[row, q] * (0.5 if abs(it) == 6 else 1)
-        values[~valid] = np.inf
-        if i in (0, n):
-            # A zero second difference puts the interpolated endpoint exactly
-            # on its control, with the endpoint tangent still free to turn.
-            values[Y != 0, :, :] = np.inf
-            values[:, :, DM != 0] = np.inf
-        total = values.min(axis=-1)
+    for i, layer in enumerate(history):
+        bias = endpoint if i in (0, n) else penalty
+        rows = padded[i * 12 : i * 12 + 13]
+        if step is None:
+            values = total.ravel()[prev] + bias
+            for row, q in zip(rows, samples):
+                values += row[q]
+            total = values.min(axis=-1)
+            layer[:] = values.argmin(axis=-1)
+        else:
+            nxt = np.empty_like(total)
+            if step(
+                total.size,
+                len(DM),
+                len(samples),
+                rows.shape[1],
+                prev,
+                bias,
+                samples,
+                rows,
+                total,
+                nxt,
+                layer,
+            ):
+                raise ValueError("Route sample outside cost grid")
+            total = nxt
         if not np.any(np.isfinite(total)):
             return None
-        history.append(values.argmin(axis=-1))
-    j, k = np.unravel_index(total.argmin(), total.shape)
+    j, k = np.unravel_index(np.argmin(total), total.shape)
     p = [Y[j] + DY * M[k]]
     for layer in reversed(history):
         p.append(Y[j])
@@ -72,7 +169,7 @@ def _search(cost, n, y0):
     return np.array(p[::-1])
 
 
-def _sample(controls, start, end, frame):
+def _sample(controls: FloatArray, start: FloatArray, end: FloatArray, frame: FloatArray) -> Route:
     n = len(controls) - 3
     d = np.linalg.norm(end - start)
     # Knot spacing h >= 3 m keeps |y''| <= 6 * 0.25 / h² <= 1/6.
@@ -97,7 +194,7 @@ def _sample(controls, start, end, frame):
 class Planner:
     """Reusable terrain and hazard index for a rectangle in local ENU metres."""
 
-    def __init__(self, terrain, bounds, max_slope_deg=25):
+    def __init__(self, terrain: Terrain, bounds: ArrayLike, max_slope_deg: float = 25) -> None:
         self.terrain = terrain
         self.bounds = np.asarray(bounds, float)
         if self.bounds.shape != (4,) or not np.isfinite(self.bounds).all():
@@ -109,7 +206,7 @@ class Planner:
             raise ValueError("max_slope_deg must be between 0 and 90")
         self.max_slope_deg = max_slope_deg
         self.attempts = 0
-        self.rejected = Counter()
+        self.rejected: Counter[str] = Counter()
 
         # Include hazards whose centres are just outside the requested box.
         halo = max(terrain.max_crater / 2, 1.0) + ROVER + PAD
@@ -131,12 +228,14 @@ class Planner:
             z[i : i + 128] = terrain.height(x[i : i + 128, None], y[None, :])
         self.slope = np.hypot(*np.gradient(gaussian_filter(z, 1.3), DY))
 
-    def _grade(self, xy):
+    def _grade(self, xy: FloatArray) -> FloatArray:
         return map_coordinates(
             self.slope, np.moveaxis((xy - self.origin) / DY, -1, 0), order=1, mode="nearest"
         )
 
-    def _cost(self, start, frame, d, n):
+    def _cost(
+        self, start: FloatArray, frame: FloatArray, d: float, n: int
+    ) -> tuple[FloatArray, float]:
         xs = np.linspace(0, d, 12 * n + 1)
         ys = np.arange(-26, 26.01, DY / 2)
         x, y = np.meshgrid(xs, ys, indexing="ij")
@@ -158,14 +257,14 @@ class Planner:
         cost[(distance < ROVER + PAD) | steep | outside] = np.inf
         return cost, ys[0]
 
-    def _assess(self, route):
+    def _assess(self, route: Route) -> RouteStats | str:
         points = np.column_stack((route["x"], route["y"]))
         gaps = np.linalg.norm(np.diff(points, axis=0), axis=1)
         if gaps.max() > MAX_GAP or not np.isfinite(points).all():
             return "sampling"
         if np.minimum(points - self.lo, self.hi - points).min() < ROVER + MIN_CLEARANCE:
             return "boundary"
-        grade = np.rad2deg(np.arctan(self._grade(points))).max()
+        grade = np.max(np.rad2deg(np.arctan(self._grade(points))))
         if not np.isfinite(grade) or grade > self.max_slope_deg:
             return "slope"
         curvature = np.max(np.abs(route["curvature"]))
@@ -196,17 +295,17 @@ class Planner:
             "straight_intrusions": int(np.sum(direct <= exclusion)),
         }
 
-    def _plan(self, start, end):
+    def _plan(self, start: FloatArray, end: FloatArray) -> tuple[Route, RouteStats] | str:
         d = np.linalg.norm(end - start)
         ux, uy = (end - start) / d
-        frame = np.array([[ux, uy], [-uy, ux]])
+        frame = np.array([[ux, uy], [-uy, ux]], dtype=float)
         ends = np.array([start, end])
         separation = np.linalg.norm(ends[:, None] - self.hazards[:, :2], axis=-1)
         if np.any(separation < ROVER + PAD + self.hazards[:, 2] / 2):
             return "endpoint"
         n = max(1, int(d / STEP))
         cost, y0 = self._cost(start, frame, d, n)
-        controls = _search(cost, n, y0)
+        controls = _search(cost, n, y0, step=_choose_step(float(d)))
         if controls is None:
             return "no_path"
         route = _sample(controls, start, end, frame)
@@ -218,7 +317,9 @@ class Planner:
             return "elevation"
         return route, stats
 
-    def generate(self, count, min_distance, max_distance, seed, max_attempts):
+    def generate(
+        self, count: int, min_distance: float, max_distance: float, seed: int, max_attempts: int
+    ) -> Iterator[tuple[Route, RouteStats]]:
         """Draw a uniform distance and bearing, then a fitting start. Retry invalid pairs."""
         lo, hi = self.lo + ROVER + PAD, self.hi - ROVER - PAD
         if count <= 0 or max_attempts < count:

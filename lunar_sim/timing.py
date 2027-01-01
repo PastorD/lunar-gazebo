@@ -1,16 +1,23 @@
 """Opt-in clocks for live drives. No Gazebo bindings required to analyze a trial."""
 
+from __future__ import annotations
+
 import csv
 import math
 from collections import defaultdict
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from pathlib import Path
 from time import perf_counter
+from typing import Any
+
+import numpy as np
 
 
 class DriveWindow:
     """Pair pose timestamps with receipt times, independent of the GUI and render worker."""
 
-    def __init__(self, directory, warmup, duration):
+    def __init__(self, directory: Path, warmup: float, duration: float) -> None:
         self.directory = directory
         self.warmup = warmup
         self.duration = duration
@@ -20,7 +27,8 @@ class DriveWindow:
         self.spans = []
         self.events = defaultdict(list)
 
-    def pose(self, stamp, wall, xyz):
+    def pose(self, stamp: float, wall: float, xyz: Sequence[float] | np.ndarray) -> None:
+        """Track displacement and end the measurement after the requested simulated time."""
         if self.done:
             return
         if self.first is None:
@@ -34,22 +42,26 @@ class DriveWindow:
         self.done = stamp - self.poses[0][0] >= self.duration - 1e-9
 
     @contextmanager
-    def span(self, name):
+    def span(self, name: str) -> Generator[None, None, None]:
+        """Time a named stage using the wall clock."""
         start = perf_counter()
         try:
             yield
         finally:
             self.spans.append((name, start, perf_counter()))
 
-    def lap(self, name, start):
+    def lap(self, name: str, start: float) -> float:
+        """Store an interval and return the start time for the next stage."""
         end = perf_counter()
         self.spans.append((name, start, end))
         return end
 
-    def event(self, name):
+    def event(self, name: str) -> None:
+        """Count a sensor event at the current wall time."""
         self.events[name].append(perf_counter())
 
-    def results(self, soil, targets):
+    def results(self, soil: str, targets: dict[str, float]) -> dict[str, Any]:
+        """Summarize measured timings, rates and displacement after warmup."""
         if not self.done:
             raise RuntimeError("Gazebo stopped before the measured drive completed")
         start, t0, x0, y0 = self.poses[0]
@@ -76,7 +88,8 @@ class DriveWindow:
                 stages[name]["calls"] += 1
                 stages[name]["wall_s"] += elapsed
 
-        def read(name, stage):
+        def read(name: str, stage: str) -> None:
+            """Accumulate plugin timings within the simulation measurement window."""
             path = self.directory / f"{name}.csv"
             if path.exists():
                 with path.open() as f:
@@ -102,7 +115,8 @@ class DriveWindow:
         if targets:
             read("render", "native.render")
 
-        def count(name):
+        def count(name: str) -> int:
+            """Count events received during the measured wall time."""
             return sum(t0 < stamp <= t1 for stamp in self.events[name])
 
         rates = {}

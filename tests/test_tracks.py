@@ -2,6 +2,7 @@
 
 import struct
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -16,14 +17,20 @@ from lunar_sim.world import Scene
 from tools.track_demo import Bowl, example
 
 
-def snapshot(cells, t=1):
+def snapshot(cells: Iterable[tuple[int, int, float]], t: float = 1) -> bytes:
+    """Encode a synthetic SCM snapshot with metric depths."""
     return struct.pack("<8sdd", b"LSCM0001", 0.02, t) + b"".join(
         struct.pack("<iif", *row) for row in cells
     )
 
 
-def publish(scene, cells, t=1):
+def publish(
+    scene: Scene, cells: Iterable[tuple[int, int, float]], t: float = 1
+) -> tuple[list[ET.Element], list[str]]:
+    """Replace the solver snapshot atomically and update the scene."""
+    assert scene.tracks is not None
     path = scene.tracks.path
+    assert path is not None
     temp = path.with_suffix(".tmp")
     temp.write_bytes(snapshot(cells, t))
     temp.replace(path)
@@ -31,16 +38,19 @@ def publish(scene, cells, t=1):
     return scene.update(0, 0)
 
 
-def ranges(ray):
+def ranges(ray: RaySensors) -> np.ndarray:
+    """Probe wheel depths on both sides of page and tile boundaries."""
     # Both the tile edge x=0 and the page boundary x=-2 cross the tracks.
     origins = np.array([[x, -1, 1] for x in (-2.01, -1.99, -0.01, 0.01, 1)])
     return ray._query(origins, np.tile([0, 0, -1], (len(origins), 1)))["tfar"]
 
 
-def test_replacement_is_visual_only_and_load_dependent(tmp_path):
+def test_replacement_is_visual_only_and_load_dependent(tmp_path: Path) -> None:
+    """Update visual depths without changing the soil contact mesh."""
     (tmp_path / "deformation.bin").write_bytes(snapshot([(0, -50, 0.1)]))
     scene = example(tmp_path, 96)
     scene.update(0, 0)
+    assert scene.tracks is not None
     assert not scene.tracks.raw
     old = RaySensors(scene)
     contact = (tmp_path / "soil.bin").read_bytes()
@@ -61,6 +71,7 @@ def test_replacement_is_visual_only_and_load_dependent(tmp_path):
     assert (tmp_path / "soil.bin").read_bytes() == contact
     for model in added:
         for mesh in model.findall(".//visual/geometry/mesh/uri"):
+            assert mesh.text is not None
             assert Path(unquote(urlparse(mesh.text).path)).is_file()
     loaded = RaySensors(scene)
     np.testing.assert_allclose(ranges(old), 1, atol=1e-6)
@@ -82,12 +93,13 @@ def test_replacement_is_visual_only_and_load_dependent(tmp_path):
 
 
 @pytest.mark.parametrize("soil", ["scm", "rigid", "bekker-wong"])
-def test_only_scm_exports_deformation(tmp_path, soil):
+def test_only_scm_exports_deformation(tmp_path: Path, soil: str) -> None:
+    """Enable deformation output only for SCM and preserve the initial pitch."""
     robot = ET.parse(Rover().write(tmp_path, soil, 0, (), 64, pitch=28))
     assert robot.findtext(".//deformation") == (
         str(tmp_path / "deformation.bin") if soil == "scm" else None
     )
-    assert float(robot.findtext(".//initial_position")) == pytest.approx(np.radians(28))
+    assert float(robot.findtext(".//initial_position", "")) == pytest.approx(np.radians(28))
 
 
 @pytest.mark.parametrize(
@@ -100,6 +112,7 @@ def test_only_scm_exports_deformation(tmp_path, soil):
         b"badmagic" + snapshot([])[8:],
     ],
 )
-def test_bad_surface_is_rejected(raw):
+def test_bad_surface_is_rejected(raw: bytes) -> None:
+    """Reject malformed snapshots and invalid cell depths."""
     with pytest.raises(ValueError):
         Tracks(None).load(raw)

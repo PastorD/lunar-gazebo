@@ -1,5 +1,8 @@
-"""Kinematic rover and ideal inertial state on an ENU route, for offline recording."""
+"""Kinematic rover and ideal inertial state on an ENU route, for ROS 2 recording."""
 
+from __future__ import annotations
+
+from collections.abc import Iterator
 from math import ceil
 
 import numpy as np
@@ -7,8 +10,11 @@ from scipy.interpolate import CubicSpline
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 
+from .rover import Rover
+from .terrain import Terrain
 
-def _time_grid(length, speed, hz):
+
+def _time_grid(length: float, speed: float, hz: int) -> tuple[np.ndarray, np.ndarray]:
     """Cubic velocity ramps at either end, with continuous zero acceleration at rest."""
     if not np.all(np.isfinite([length, speed, hz])) or min(length, speed, hz) <= 0:
         raise ValueError("route length, speed and motion rate must be finite and positive")
@@ -24,7 +30,7 @@ def _time_grid(length, speed, hz):
     return t, np.where(t <= t[-1] / 2, s, length - s)
 
 
-def _rotate_y(points, angles):
+def _rotate_y(points: np.ndarray, angles: np.ndarray) -> np.ndarray:
     c, s = np.cos(angles), np.sin(angles)
     x, y, z = np.moveaxis(points, -1, 0)
     return np.stack((c * x + s * z, np.broadcast_to(y, c.shape), c * z - s * x), axis=-1)
@@ -33,7 +39,7 @@ def _rotate_y(points, angles):
 class _Suspension:
     """Forward kinematics and neutral height Jacobian of the six-wheel rocker-bogie."""
 
-    def __init__(self, rover):
+    def __init__(self, rover: Rover) -> None:
         self.wheels = list(rover.wheels)
         self.radius = np.array([float(w["radius"]) for w in rover.wheels.values()])
         self.neutral = np.array([rover.frames[w][:3, 3] for w in self.wheels])
@@ -62,16 +68,20 @@ class _Suspension:
         )
         self.inverse = np.linalg.inv(jac)
 
-    def geometry(self, yaw, q):
+    def geometry(self, yaw: np.ndarray, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Compute body orientations and rotated wheel offsets along the route."""
         rot = Rotation.from_euler("xyz", np.column_stack([q[:, 1:3], yaw])).as_matrix()
         bogie = np.where(self.left, q[:, 4:5], q[:, 5:6])
         arm = self.rocker_arm + _rotate_y(self.bogie_arm, bogie)
         hubs = self.roots + _rotate_y(arm, q[:, 3:4] * self.sign)
         return rot, hubs @ rot.transpose(0, 2, 1)
 
-    def fit(self, route, stations, terrain):
+    def fit(
+        self, route: dict[str, np.ndarray], stations: np.ndarray, terrain: Terrain
+    ) -> np.ndarray:
         # Fit in space, independent of the requested sensor rate. Low-pass
         # along each tire path to approximate a finite contact patch.
+        """Solve suspension deflection at each station using terrain under all six tires."""
         s = route["s"]
         grid = np.linspace(0, s[-1], max(5, 1 + ceil(s[-1] / 0.05)))
         sigma = min(0.13 / grid[1], 0.25 * (len(grid) - 1))
@@ -95,7 +105,11 @@ class _Suspension:
         return state
 
 
-def generate_motion(route, terrain, rover, speed, hz):
+def generate_motion(
+    route: dict[str, np.ndarray], terrain: Terrain, rover: Rover, speed: float, hz: int
+) -> Iterator[
+    tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, float], dict[str, float]]
+]:
     """Yield time, ENU-from-base pose, base velocity, gyro, specific force, joints and rates.
 
     Speed is horizontal m/s and hz is the common pose, joint and inertial rate.

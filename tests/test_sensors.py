@@ -5,6 +5,7 @@ import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Never
 
 import numpy as np
 import pytest
@@ -20,14 +21,16 @@ from lunar_sim.world import Config, Scene
 
 @pytest.mark.parametrize("flag", ["--until", "--timeout", "--photo-hz", "--clear-radius"])
 @pytest.mark.parametrize("value", ["nan", "inf"])
-def test_nonfinite_run_controls(monkeypatch, flag, value):
+def test_nonfinite_run_controls(monkeypatch: pytest.MonkeyPatch, flag: str, value: str) -> None:
+    """Reject nonfinite run settings before starting a simulation."""
     monkeypatch.setattr("sys.argv", ["lunar", "run", flag, value])
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code == 2
 
 
-def test_pinhole_enu_and_subpixels():
+def test_pinhole_enu_and_subpixels() -> None:
+    """Check unit ray directions and the sign of subpixel offsets."""
     rays = camera_rays(64, np.pi / 2)
     assert rays.shape == (36, 64, 3)
     np.testing.assert_allclose(np.linalg.norm(rays, axis=-1), 1)
@@ -37,7 +40,8 @@ def test_pinhole_enu_and_subpixels():
     assert shifted[18, 32, 1] < rays[18, 32, 1] and shifted[18, 32, 2] < rays[18, 32, 2]
 
 
-def test_os1_uniform_grid():
+def test_os1_uniform_grid() -> None:
+    """Verify lidar channel endpoints and uniform azimuth spacing."""
     rays = scan_rays(dict(columns=1024, channels=128, vertical_min_deg=-22, vertical_max_deg=22))
     assert rays.shape == (128, 1024, 3)
     np.testing.assert_allclose(np.linalg.norm(rays, axis=-1), 1)
@@ -46,13 +50,15 @@ def test_os1_uniform_grid():
     np.testing.assert_allclose(np.unwrap(a), np.arange(1024) * np.pi / 512)
 
 
-def test_tone_curve():
+def test_tone_curve() -> None:
+    """Map radiance to monotonically increasing, clipped display values."""
     gray = display(np.array([-1, 0, 0.01, 0.1, 10.0, 1.0e8]))
     assert gray.dtype == np.uint8 and gray[0] == gray[1] == 0 and gray[-1] == 255
     assert np.all(np.diff(gray.astype(int)[1:]) > 0)
 
 
-def test_partial_disk_above_horizon():
+def test_partial_disk_above_horizon() -> None:
+    """Compare integrated illumination to a half-visible solar disk."""
     # The central solar ray is parallel to an untextured horizontal surface.
     v = np.array([[-10, -10, 0], [10, -10, 0], [0, 10, 0]], dtype=float)
     scene = SimpleNamespace(
@@ -65,7 +71,8 @@ def test_partial_disk_above_horizon():
     )
     sensor = RaySensors(scene)
 
-    def value(count):
+    def value(count: int) -> float:
+        """Evaluate the overhead Lambertian pixel for a given disk sample count."""
         ok, d, if_values = sensor._samples(
             np.array([0.0, 0.0, 2.0]), np.array([[0.0, 0.0, -1.0]]), 64, ["lambert"], count
         )
@@ -81,8 +88,11 @@ def test_partial_disk_above_horizon():
     not os.getenv("LUNAR_DEM_CACHE"),
     reason="set LUNAR_DEM_CACHE to run with local data",
 )
-def test_mouton_rover(tmp_path, monkeypatch):
-    def offline(*args, **kwargs):
+def test_mouton_rover(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check rover geometry, sensor exports and stereo depth on cached Mouton data."""
+
+    def offline(*args: object, **kwargs: object) -> Never:
+        """Fail on any attempt to fetch missing terrain data."""
         pytest.fail("place ldem.img and A310_GLDELEV_005.tif in LUNAR_DEM_CACHE")
 
     monkeypatch.setattr(dem, "urlopen", offline)
@@ -97,6 +107,7 @@ def test_mouton_rover(tmp_path, monkeypatch):
     )
     scene = Scene(cfg)
     assert scene.dem.datum == pytest.approx(6417.352343, abs=1e-4)
+    assert scene.rover is not None
     assert scene.rover.aperture().sum() == 38484
     sdf = ET.parse(scene.build())
     metadata = json.loads((tmp_path / "scene.json").read_text())
@@ -148,7 +159,7 @@ def test_mouton_rover(tmp_path, monkeypatch):
         np.testing.assert_allclose(depth, center, equal_nan=True)
 
 
-def test_integrated_compute_image(tmp_path):
+def test_integrated_compute_image(tmp_path: Path) -> None:
     """EGL parity through the actual shadow and subpixel integration path."""
     from lunar_sim.rover import Rover
 

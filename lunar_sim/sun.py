@@ -4,10 +4,13 @@ The user specifies lunar local solar time and season independently.
 This is a spherical scenario model, not an ephemeris for a UTC date.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from math import asin, atan2, cos, degrees, hypot, isfinite, radians, sin
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 OBLIQUITY_DEG = 1.542  # Lunar equator to ecliptic, NASA HLS-UG-001.
 SOLAR_RADIUS_DEG = 0.2666  # Approximate angular radius at one AU.
@@ -15,6 +18,8 @@ SOLAR_RADIUS_DEG = 0.2666  # Approximate angular radius at one AU.
 
 @dataclass(frozen=True)
 class SunPosition:
+    """Site-relative direction and solar angles in degrees."""
+
     direction: np.ndarray
     azimuth_deg: float
     elevation_deg: float
@@ -22,7 +27,9 @@ class SunPosition:
     subsolar_longitude_deg: float
 
 
-def sun_position(latitude_deg, longitude_deg, local_hour, season_deg):
+def sun_position(
+    latitude_deg: float, longitude_deg: float, local_hour: float, season_deg: float
+) -> SunPosition:
     """Sun center as seen from a site, ignoring terrain occultation.
 
     East longitude is positive. 12 is local solar noon and 24 hours span
@@ -58,12 +65,18 @@ def sun_position(latitude_deg, longitude_deg, local_hour, season_deg):
     )
 
 
-def sun_direction(latitude_deg, longitude_deg, local_hour, season_deg):
+def sun_direction(
+    latitude_deg: float, longitude_deg: float, local_hour: float, season_deg: float
+) -> np.ndarray:
     """Unit ENU vector from the site to the Sun. Negate for SDF light rays."""
     return sun_position(latitude_deg, longitude_deg, local_hour, season_deg).direction
 
 
-def solar_visibility(elevation_deg, horizon_deg=0.0, angular_radius_deg=SOLAR_RADIUS_DEG):
+def solar_visibility(
+    elevation_deg: ArrayLike,
+    horizon_deg: ArrayLike = 0.0,
+    angular_radius_deg: float = SOLAR_RADIUS_DEG,
+) -> np.ndarray | float:
     """Fraction of a uniformly bright Sun above a locally straight ridge.
 
     Elevation and terrain horizon angles in degrees can be arrays. Positive

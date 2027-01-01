@@ -1,12 +1,15 @@
 """Drive timing with synthetic clock readings. The Jetty run is in tools.ci_smoke."""
 
+from pathlib import Path
+
 import pytest
 
 from lunar_sim.timing import DriveWindow
 from tools.benchmark_sim import options, schedule
 
 
-def test_window_uses_received_poses_and_clips_work(tmp_path):
+def test_window_uses_received_poses_and_clips_work(tmp_path: Path) -> None:
+    """Count only poses, stage work and sensor events inside the drive window."""
     w = DriveWindow(tmp_path, warmup=2, duration=4)
     w.pose(41, 90, (-3, 0))
     w.pose(42, 99, (-1, 0))
@@ -39,7 +42,8 @@ def test_window_uses_received_poses_and_clips_work(tmp_path):
     assert t["stages"]["soil.contact"] == {"calls": 30, "wall_s": 0.5}
 
 
-def test_incomplete_stalled_and_missing_plugin(tmp_path):
+def test_incomplete_stalled_and_missing_plugin(tmp_path: Path) -> None:
+    """Distinguish an early stop, a stalled rover and missing plugin timers."""
     w = DriveWindow(tmp_path, 0, 1)
     w.pose(0, 10, (0, 0))
     with pytest.raises(RuntimeError, match="stopped"):
@@ -59,7 +63,8 @@ def test_incomplete_stalled_and_missing_plugin(tmp_path):
     assert any("render timer" in warning for warning in trial["warnings"])
 
 
-def test_drive_plan():
+def test_drive_plan() -> None:
+    """Check the default trial order and the reversed second sweep."""
     a = options([])
     assert a.speed > 0 and a.rtf_limit == 0 and a.warmup > 0
     assert list(schedule(a)) == [(i, "scm", "full") for i in range(1, 4)]
@@ -73,6 +78,7 @@ def test_drive_plan():
     "args",
     ["--speed 0", "--duration nan", "--warmup -1", "--repeat 0", "--duration 0", "--rtf-limit -1"],
 )
-def test_invalid_options(args):
+def test_invalid_options(args: str) -> None:
+    """Reject invalid timing and speed settings before a drive begins."""
     with pytest.raises(SystemExit):
         options(args.split())

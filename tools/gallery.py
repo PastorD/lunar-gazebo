@@ -26,7 +26,8 @@ VIEWS = {
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
-def render(site, cache, target):
+def render(site: str, cache: Path, target: Path) -> dict[str, object]:
+    """Render the selected camera pose and return its gallery metadata."""
     name, hour, yaw, pitch, seed = VIEWS[site]
     lat, lon = SITES[site]
     models = MODELS if site == "mouton" else ("hapke",)
@@ -73,7 +74,8 @@ def render(site, cache, target):
         )
 
 
-def main():
+def main() -> None:
+    """Build the complete image gallery and write its JSON index."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, default=Config.cache)
     parser.add_argument("--out", type=Path, default=DOCS / "images")

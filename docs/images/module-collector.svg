@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="1200" height="848" viewBox="0 0 1200 848" role="img" aria-labelledby="title description">
-  <title id="title">Lunar Gazebo · Offline trajectory collection</title>
-  <desc id="description">A level test field with two fixed waypoints demonstrates rock and crater avoidance. The straight chord crosses five exclusion zones. The actual planned path clears them and is longer than the 100 m chord. A separate offline worker fits the rover to the terrain, replays sensors and records ROS 2 bags.</desc>
+  <title id="title">Lunar Gazebo · ROS 2 trajectory collection</title>
+  <desc id="description">A level test field with two fixed waypoints demonstrates rock and crater avoidance. The straight chord crosses five exclusion zones. The actual planned path clears them and is longer than the 100 m chord. A worker fits the rover to the terrain and publishes sensor samples to ros2 bag record.</desc>
   <defs>
     <style>
       text { font-family: Arial, "Liberation Sans", sans-serif; font-size: 24px; fill: #eaf0f3 }
@@ -47,7 +47,7 @@
     </defs>
   <rect x="0" y="0" width="1200" height="848" rx="22" fill="#0d151e" stroke="none"/>
   <text x="32" y="40" class="tag" text-anchor="start">LUNAR GAZEBO    /    06</text>
-  <text x="30" y="94" class="title" text-anchor="start">Offline trajectory collection</text>
+  <text x="30" y="94" class="title" text-anchor="start">ROS 2 trajectory collection</text>
   <circle cx="810" cy="77" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
   <text x="827" y="84" class="hint" text-anchor="start">Defaults for</text>
   <text x="953" y="84" class="code default" text-anchor="start">lunar-collect</text>
@@ -133,7 +133,7 @@
   <circle cx="448" cy="728" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
   <text x="463" y="735" class="hint default" text-anchor="start">Slope limit 25°</text>
   <text x="830" y="587" class="flag" text-anchor="start">3</text>
-  <text x="865" y="587" class="head" text-anchor="start">Replay and save</text>
+  <text x="865" y="587" class="head" text-anchor="start">Publish and record</text>
   <circle cx="836" cy="623" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
   <text x="851" y="630" class="hint default" text-anchor="start">20 Hz motion and IMU</text>
   <circle cx="836" cy="658" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>

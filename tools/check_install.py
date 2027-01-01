@@ -16,16 +16,19 @@ from pathlib import Path
 PACKAGE = "lunar_gazebo"
 
 
-def check(ok, reason):
+def check(ok: bool, reason: str) -> None:
+    """Raise an installation error when a required condition fails."""
     if not ok:
         raise RuntimeError(reason)
 
 
-def output(*args):
+def output(*args: str | Path) -> str:
+    """Run a command and return its trimmed standard output."""
     return subprocess.check_output(args, text=True, timeout=60).strip()
 
 
-def installed():
+def installed() -> Path:
+    """Check installed assets and entry points and return the examples directory."""
     import lunar_sim
 
     prefix = Path(output("ros2", "pkg", "prefix", PACKAGE)).resolve(strict=True)
@@ -35,6 +38,7 @@ def installed():
     check(module.is_relative_to(prefix), f"Imported lunar_sim from outside {prefix}: {module}")
     check(lunar_sim.__version__ == version, "Python and ROS versions differ")
     check((module / "survey.html").is_file(), f"Missing survey.html in {module}")
+    check((module / "recording.yaml").is_file(), f"Missing recording QoS settings in {module}")
     for asset in (
         "configs/trajectories.toml",
         "ros2/bridge.yaml",
@@ -47,6 +51,7 @@ def installed():
     plugin_dir = prefix / "lib"
     check((plugin_dir / "libLunarSoil.so").is_file(), f"Missing soil plugin in {plugin_dir}")
     check((plugin_dir / "libLunarObj.so").is_file(), f"Missing OBJ writer in {plugin_dir}")
+    check((plugin_dir / "libLunarRoute.so").is_file(), f"Missing route planner in {plugin_dir}")
     paths = os.environ.get("GZ_SIM_SYSTEM_PLUGIN_PATH", "").split(os.pathsep)
     check(plugin_dir in {Path(p).resolve() for p in paths if p}, "Missing Gazebo plugin path hook")
 
@@ -68,7 +73,8 @@ def installed():
     return share / "examples"
 
 
-def check_frames(out):
+def check_frames(out: Path) -> None:
+    """Validate the dimensions and radiance of both Scout camera outputs."""
     report = json.loads((out / "run.json").read_text())
     check(report["images"]["bow_camera"]["nonzero_pixels"] > 1000, "Empty native image")
     check(report["photometric_pairs"] > 0, "No photometric frames")
@@ -92,12 +98,14 @@ def check_frames(out):
     check(statistics.pstdev(values) > 0.0001, "Flat radiance frame")
 
 
-def live(examples, cache, out):
+def live(examples: Path, cache: Path, out: Path) -> None:
+    """Launch a bare world and the Scout Xacro model from the installed package."""
     out.mkdir(parents=True, exist_ok=True)
     bare, scout = out / "bare", out / "xacro"
     common = ["site:=mouton", "headless:=true", "quality:=fast", "timeout:=180", f"cache:={cache}"]
 
-    def launch(name, dest, *args):
+    def launch(name: str, dest: Path, *args: str) -> None:
+        """Run the installed launch file in a fresh directory."""
         # Never pass off recordings from a previous test as fresh simulation output.
         dest.mkdir()
         cmd = ["ros2", "launch", PACKAGE, name + ".launch.py", *common, f"out:={dest}", *args]
@@ -128,7 +136,8 @@ def live(examples, cache, out):
     print(f"Verified both launches, wheel contact and Scout camera frames in {out}")
 
 
-def main():
+def main() -> None:
+    """Check package installation and optionally run live Gazebo checks."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, help="DEM cache for optional live Jetty checks")
     parser.add_argument("--out", type=Path, help="Live output directory without bare/ or xacro/")

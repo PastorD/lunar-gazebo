@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 from pathlib import Path
+from typing import Any
 
 import markdown
 from latex2mathml.converter import convert
@@ -36,7 +37,8 @@ MODELS = {
 }
 
 
-def page(title, body, active=""):
+def page(title: str, body: str, active: str = "") -> str:
+    """Wrap guide content with the shared navigation and page assets."""
     nav = "".join(
         f'<a href="{link}" ' + ('aria-current="page"' if key == active else "") + f">{name}</a>"
         for key, link, name in [
@@ -57,14 +59,16 @@ def page(title, body, active=""):
 <script src="site.js" defer></script></body></html>"""
 
 
-def gallery(records):
+def gallery(records: list[dict[str, Any]]) -> str:
+    """Build the site gallery, model comparison controls and guide links."""
     buttons = "".join(
         f'''<button class="place" type="button" aria-pressed="{"true" if i == 0 else "false"}" data-id="{i}">
       <img width="66" height="40" alt="" src="images/{r["site"]}-hapke.png"><span>{r["name"]}<small>{abs(r["lat"]):.3f}° S &nbsp; / &nbsp; {r["elevation"]:.2f}° Sun</small></span></button>'''
         for i, r in enumerate(records)
     )
 
-    def select(label, selected):
+    def select(label: str, selected: str) -> str:
+        """Build a model selector with the requested default."""
         opts = "".join(
             f'<option value="{k}" ' + ("selected" if k == selected else "") + f">{v}</option>"
             for k, v in MODELS.items()
@@ -95,7 +99,8 @@ def gallery(records):
 <script id="sites" type="application/json">{json.dumps(records, ensure_ascii=False)}</script>"""
 
 
-def traverse_plot():
+def traverse_plot() -> str:
+    """Embed measured soil trajectories and the plot controls."""
     data = json.loads((ROOT / "docs/results/soil-traverse.json").read_text())
     return f"""<div class="traverse" hidden>
 <script type="application/json">{json.dumps(data).replace("<", "&lt;")}</script>
@@ -110,7 +115,8 @@ def traverse_plot():
 </div>"""
 
 
-def guide(key):
+def guide(key: str) -> str:
+    """Render a guide chapter from Markdown with local links and typeset equations."""
     text = (ROOT / "README.md" if key == "start" else ROOT / "docs" / (key + ".md")).read_text()
     if key == "lab":
         text = text.replace(
@@ -119,9 +125,7 @@ def guide(key):
     if key == "start":
         text = (
             "# Getting started\n\n"
-            + text[
-                text.index("## Simulator overview") : text.index("## Gallery and field guide")
-            ]
+            + text[text.index("## Simulator overview") : text.index("## Gallery and field guide")]
         )
     text = text.replace("](../README.md)", "](start.html)").replace("](docs/", "](")
     text = re.sub(r"\]\(([\w-]+)\.md([#\w-]*)\)", r"](\1.html\2)", text)
@@ -133,7 +137,8 @@ def guide(key):
     )
     formulas = []
 
-    def math(m):
+    def math(m: re.Match[str]) -> str:
+        """Reserve a placeholder for each formula during Markdown conversion."""
         formulas.append(
             convert(m.group(2).strip(), display="block" if len(m.group(1)) == 2 else "inline")
         )
@@ -167,18 +172,20 @@ def guide(key):
     body = body.replace("<table>", '<div class="scroll"><table>').replace(
         "</table>", "</table></div>"
     )
+    toc = getattr(md, "toc")  # Added by Markdown’s table of contents extension.
     links = "".join(
         f'<a href="{k}.html"' + (' aria-current="page"' if k == key else "") + f">{v[0]}</a>"
         for k, v in GUIDES.items()
     )
     return page(
         GUIDES[key][0],
-        f'<div class="guide-layout"><aside><p class="eyebrow">FIELD GUIDE</p>{links}</aside><article>{body.replace("</h1>", "</h1><details><summary>On this page</summary>" + md.toc + "</details>", 1)}</article></div>',
+        f'<div class="guide-layout"><aside><p class="eyebrow">FIELD GUIDE</p>{links}</aside><article>{body.replace("</h1>", "</h1><details><summary>On this page</summary>" + toc + "</details>", 1)}</article></div>',
         "lab" if key == "lab" else "guide",
     )
 
 
-def build(out):
+def build(out: Path) -> None:
+    """Write the static field guide, resources and versioned browser bundles."""
     out.mkdir(exist_ok=True, parents=True)
     (out / ".nojekyll").touch()
     versions = {}
@@ -190,7 +197,8 @@ def build(out):
         (out / name).write_text("\n".join((ROOT / "web" / f).read_text() for f in sources))
         versions[name] = hashlib.sha256((out / name).read_bytes()).hexdigest()[:12]
 
-    def write_page(filename, content):
+    def write_page(filename: str, content: str) -> None:
+        """Write the page with content-based versions for scripts and styles."""
         # Key browser caches by the bundled CSS and JavaScript contents.
         for name, digest in versions.items():
             content = content.replace(f'="{name}"', f'="{name}?v={digest}"')
@@ -208,11 +216,12 @@ def build(out):
         write_page(key + ".html", guide(key))
 
 
-def portable(out, dest):
+def portable(out: Path, dest: Path) -> None:
     """Bundle the field guide into one offline HTML file without remote assets."""
     import base64
 
-    def uri(file, mime):
+    def uri(file: Path, mime: str) -> str:
+        """Embed an asset as a base64 data URL."""
         return "data:" + mime + ";base64," + base64.b64encode(file.read_bytes()).decode()
 
     images = {

@@ -7,7 +7,7 @@ import numpy as np
 from lunar_sim.terrain import _generator, lifetime_myr
 
 
-def crater_lifetimes():
+def crater_lifetimes() -> dict[int, float]:
     """Retention times keyed by slider diameter in decimetres.
 
     Reusing the simulator's float at a half-frame age avoids different rounding
@@ -16,7 +16,7 @@ def crater_lifetimes():
     return {i: lifetime_myr(i / 10) for i in range(5, 121)}
 
 
-def rock_pack(seed):
+def rock_pack(seed: int) -> dict[str, float | list[list[float]]]:
     """Match the draw order in terrain._boulder, omitting the final texture offset.
 
     The browser computes the surface from these random coefficients. No mesh

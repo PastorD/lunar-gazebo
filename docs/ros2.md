@@ -27,16 +27,32 @@ Then run the same steps on either host. Use the system Python so the ROS and Gaz
 ```bash
 sudo apt install build-essential cmake git python3-dev python3-setuptools \
   libegl1 libegl-mesa0 libgl1-mesa-dri python3-colcon-common-extensions \
-  ros-$ROS_DISTRO-{ament-cmake,ament-cmake-python,ros2launch,ros2run,ros2pkg,ros2topic,xacro,std-msgs,rclpy}
+  ros-$ROS_DISTRO-{ament-cmake,ament-cmake-python,ros2launch,ros2run,ros2pkg,ros2topic,xacro,std-msgs,rclpy} \
+  ros-$ROS_DISTRO-{ros2bag,rosbag2-storage-mcap,geometry-msgs,sensor-msgs,nav-msgs,tf2-msgs,rosgraph-msgs}
 mkdir -p "$HOME/lunar_ws/src"
 cd "$HOME/lunar_ws"
-git clone --branch v0.3.0 https://github.com/PastorD/lunar-gazebo.git src/lunar_gazebo
+git clone https://github.com/PastorD/lunar-gazebo.git src/lunar_gazebo
 colcon build --packages-select lunar_gazebo --cmake-args -DCMAKE_BUILD_TYPE=Release \
   -DLUNAR_BUILD_ROS=ON -DPython3_EXECUTABLE=/usr/bin/python3
 source install/setup.bash
 ```
 
 The build uses uv to install hash-checked wheels from `uv.lock` into a private directory under the install prefix. The executables add that directory to their own Python search path. Other ROS nodes keep their original dependencies. An administrator providing all runtime dependencies from `pyproject.toml` can set `-DLUNAR_VENDOR_PYTHON=OFF` at configure time. Use a normal copy install to run independently of the source and build directories. A developer build with `--symlink-install` still needs those directories.
+
+### Collect a ROS 2 trajectory
+
+Run this short survey in a free ROS domain from the sourced overlay. The command starts the publishers and the standard recorder. A running Gazebo instance and a sensor bridge are unnecessary for this kinematic survey.
+
+```bash
+export ROS_DOMAIN_ID=42
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+ros2 run lunar_gazebo lunar-collect --area-m -20 -20 20 20 \
+  --min-distance-m 8 --max-distance-m 8 --count 1 --out output/survey
+ros2 bag info output/survey/route_001/bag
+ros2 bag play output/survey/route_001/bag
+```
+
+The recorder subscribes to `/clock`, `/tf`, `/tf_static`, `/odom`, `/imu/data`, `/joint_states`, `/rover/stereo_left/image_raw`, `/rover/stereo_left/camera_info` and `/rover/os1/points_masked`. Each route gets a fresh simulation clock. Keep other publishers off these topics in the chosen domains. See [campaign settings and recovery](../README.md#collect-random-trajectories-and-ros-2-bags).
 
 ### Run from any directory
 

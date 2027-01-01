@@ -4,6 +4,8 @@ import hashlib
 import io
 import zlib
 from dataclasses import replace
+from pathlib import Path
+from urllib.request import Request
 
 import pytest
 
@@ -11,13 +13,16 @@ from lunar_sim import dem
 
 
 class Response(io.BytesIO):
-    def __init__(self, data, status, header):
+    """Mimic an archive range response in memory."""
+
+    def __init__(self, data: bytes, status: int, header: str) -> None:
         super().__init__(data)
         self.status = status
         self.headers = {"Content-Range": header}
 
 
-def test_range_download_and_integrity(monkeypatch, tmp_path):
+def test_range_download_and_integrity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Validate requested byte bounds, decompressed data and cache reuse."""
     payload = b"example GeoTIFF" * 2048
     encoded = zlib.compress(payload, wbits=-15)
     region = replace(
@@ -32,7 +37,8 @@ def test_range_download_and_integrity(monkeypatch, tmp_path):
     span = f"93-{92 + len(encoded)}"
     requests = []
 
-    def fetch(request, timeout):
+    def fetch(request: Request, timeout: float) -> Response:
+        """Check the archive range request and return the compressed member."""
         requests.append(request)
         assert request.full_url == region.url
         assert request.get_header("Range") == f"bytes={span}"
@@ -50,7 +56,10 @@ def test_range_download_and_integrity(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("reason", ["full", "wrong_offset", "truncated", "oversize", "trailing"])
-def test_failed_range_keeps_cache(monkeypatch, tmp_path, reason):
+def test_failed_range_keeps_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reason: str
+) -> None:
+    """Preserve existing data when a range response is unusable."""
     payload = zlib.compress(b"demo", wbits=-15)
     if reason == "trailing":
         payload += b"extra"
@@ -68,7 +77,7 @@ def test_failed_range_keeps_cache(monkeypatch, tmp_path, reason):
         f"bytes {start}-{len(payload) - 1}/4096",
     )
     if reason in ("full", "wrong_offset"):
-        response.read = lambda n: pytest.fail("Should reject before reading a multi-GB archive")
+        response.read = lambda n=-1: pytest.fail("Should reject before reading a multi-GB archive")
     monkeypatch.setattr(dem, "urlopen", lambda *args, **kwargs: response)
     path = tmp_path / "A306_GLDELEV_005.tif"
     path.write_bytes(b"old")

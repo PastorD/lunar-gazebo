@@ -15,6 +15,7 @@ from lunar_sim.rover import CAMERAS, Rover
 
 
 def test_geometry(rover: Rover) -> None:
+    """Validate the generated robot frames, wheel geometry and sensor alignment."""
     with tempfile.TemporaryDirectory() as work:
         model = ET.parse(rover.write(Path(work), "rigid", 0.0, CAMERAS, 320))
     names = {link.get("name") for link in model.findall("link")}
@@ -35,6 +36,7 @@ def test_geometry(rover: Rover) -> None:
 
 
 def check_crater_tracks(cells: dict[tuple[int, int], float]) -> None:
+    """Check that the left tire bridges the crater while the right stays loaded."""
     # At 2 cm pitch the bowl centre is (84, 44.5) in SCM cells.
     for ix in range(81, 88):
         for iy in range(43, 47):
@@ -48,6 +50,7 @@ def check_crater_tracks(cells: dict[tuple[int, int], float]) -> None:
 
 
 def test_rover(plugin: Path, work: Path, rover: Rover, mode: str, crater: bool = False) -> None:
+    """Measure traction, support and rocker coupling during a five-second drive."""
     urdf = rover.write(work, mode, 0.3, (), 512, sensors=False)
     if crater:
         # A 40 cm bowl beneath the front-left wheel. The tire bridges the
@@ -75,14 +78,15 @@ def test_rover(plugin: Path, work: Path, rover: Rover, mode: str, crater: bool =
             check_crater_tracks(cells)
     with (work / "rocker.csv").open() as f:
         rocker_error = max(abs(float(a["sum_rad"])) for a in csv.DictReader(f))
-    steps = {}
+    steps: dict[float, dict[str, dict[str, str]]] = {}
     with (work / "forces.csv").open() as f:
         for row in csv.DictReader(f):
             steps.setdefault(float(row["time_s"]), {})[row["wheel"]] = row
     if max(steps) < 4.9 or any(set(w) != set(rover.wheels) for w in steps.values()):
         raise RuntimeError("Incomplete six-wheel telemetry")
 
-    def center_x(t):
+    def center_x(t: float) -> float:
+        """Average the wheel positions at one simulation time."""
         return mean(float(w["x"]) for w in steps[t].values())
 
     travel = center_x(max(steps)) - center_x(min(steps))
@@ -91,7 +95,7 @@ def test_rover(plugin: Path, work: Path, rover: Rover, mode: str, crater: bool =
         for t, wheels in steps.items()
         if t > max(steps) - 1
     )
-    mass = sum(float(m.get("value")) for m in rover.description.findall("link/inertial/mass"))
+    mass = sum(float(m.attrib["value"]) for m in rover.description.findall("link/inertial/mass"))
     print(
         f"{mode} travel {travel:.3f} m, mean Fz {force:.2f} N, "
         f"peak rocker sum {rocker_error:.5f} rad"

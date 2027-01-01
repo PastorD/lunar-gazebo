@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -10,7 +11,8 @@ from lunar_sim.render import RaySensors
 from lunar_sim.world import Config, Scene
 
 
-def compare(out):
+def compare(out: Path) -> dict[str, Any]:
+    """Compare native and recast ranges and save per-beam residuals and summary statistics."""
     metadata = json.loads((out / "scene.json").read_text())
     config = metadata["config"]
     for key in ("out", "cache"):
@@ -41,6 +43,7 @@ def compare(out):
     sensors = RaySensors(scene)
     sensors.update_rocks(rocks)
     reference, _ = sensors.scan(head)
+    assert scene.rover is not None
     clear = scene.rover.aperture()
     if actual.shape != reference.shape or np.isfinite(actual[~clear]).any():
         raise ValueError("Grid shape or head mask mismatch")
@@ -48,7 +51,7 @@ def compare(out):
     if not both.any():
         raise ValueError("No matching beams")
     err = np.abs(actual[both] - reference[both])
-    report = dict(
+    report: dict[str, Any] = dict(
         pose_error_ms=pose_error_ms,
         head_clear=int(clear.sum()),
         native=int(np.isfinite(actual).sum()),

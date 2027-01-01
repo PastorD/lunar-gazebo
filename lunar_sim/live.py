@@ -10,9 +10,10 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from collections import deque
-from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict
 
 import numpy as np
 
@@ -34,8 +35,43 @@ from scipy.spatial.transform import Rotation
 
 from .render import RaySensors, display, scan_rays
 
+if TYPE_CHECKING:
+    from gz.msgs.header_pb2 import Header
+    from gz.msgs.pose_pb2 import Pose
+    from gz.msgs.world_stats_pb2 import WorldStatistics
 
-def matrix(p):
+    from .timing import DriveWindow
+    from .world import Scene
+
+
+class _ImagePublisher(Protocol):
+    def publish(self, msg: Image, /) -> bool:
+        """Publish a Gazebo image on the advertised topic."""
+        ...
+
+
+class RunReport(TypedDict):
+    """Native sensor metadata and optional lidar statistics saved in run.json."""
+
+    rolls: int
+    surface_updates: int
+    photometric_pairs: int
+    photometric_stamp_s: float | None
+    images: dict[str, dict[str, float]]
+    lidar_stamp_s: NotRequired[float]
+    pose_time_error_s: NotRequired[float]
+    grid: NotRequired[list[int]]
+    valid: NotRequired[int]
+    median_range_m: NotRequired[float]
+
+
+# A built-in rover reports one mast pose. Custom cameras can have separate moving mounts.
+HeadPose = np.ndarray | dict[str, np.ndarray | None]
+RockPoses = dict[str, np.ndarray]
+
+
+def matrix(p: Pose) -> np.ndarray:
+    """Convert a Gazebo pose quaternion and translation to a homogeneous transform."""
     t = np.eye(4)
     q = p.orientation
     t[:3, :3] = Rotation.from_quat([q.x, q.y, q.z, q.w]).as_matrix()
@@ -43,7 +79,8 @@ def matrix(p):
     return t
 
 
-def point_message(xyz, header):
+def point_message(xyz: np.ndarray, header: Header) -> PointCloudPacked:
+    """Pack an organized XYZ scan as little-endian float32 with its original header."""
     rows, cols, _ = xyz.shape
     msg = PointCloudPacked(
         height=rows,
@@ -61,31 +98,40 @@ def point_message(xyz, header):
 
 
 class Bridge:
-    def __init__(self, scene, photometric=True, record=False, timing=None):
+    """Coordinate Gazebo transport callbacks, rolling terrain and camera rendering."""
+
+    def __init__(
+        self,
+        scene: Scene,
+        photometric: bool = True,
+        record: bool = False,
+        timing: DriveWindow | None = None,
+    ) -> None:
         self.timing = timing
         self.span = timing.span if timing else nullcontext
         self.scene = scene
         self.node = Node()
-        self.latest = None
-        self.history = deque(maxlen=1500)
-        self.images = {}
-        self.scan = None
+        self.latest: tuple[Header, np.ndarray, HeadPose, RockPoses] | None = None
+        self.history: deque[tuple[float, np.ndarray, np.ndarray, RockPoses]] = deque(maxlen=1500)
+        self.images: dict[str, Image] = {}
+        self.scan: tuple[np.ndarray, np.ndarray, float, bytes] | None = None
         self.rolling = 0
-        self.retired = deque()
+        self.retired: deque[tuple[float, str]] = deque()
         self.surface_updates = 0
         self.committed_surface = b""
         self.captures = 0
-        self.last_photo_s = None
+        self.last_photo_s: float | None = None
         self.record = record
-        self.publishers = {}
-        self.ray = None
-        self.failure = None
-        self.sim_time = None
-        self.photometric_names = set()
-        self.mount_links = {camera.mount.link for camera in scene.cameras.values()}
-        if scene.base_mount:
+        self.publishers: dict[str, tuple[_ImagePublisher, _ImagePublisher]] = {}
+        self.ray: RaySensors | None = None
+        self.failure: Exception | None = None
+        self.sim_time: float | None = None
+        self.photometric_names: set[str] = set()
+        self.mount_links = {
+            camera.mount.link for camera in scene.cameras.values() if camera.mount.link is not None
+        }
+        if scene.base_mount and scene.base_mount.link is not None:
             self.mount_links.add(scene.base_mount.link)
-        self.mount_links.discard(None)
         if scene.cfg.world_only:
             from gz.msgs.world_stats_pb2 import WorldStatistics
 
@@ -114,23 +160,26 @@ class Bridge:
         self.log = (scene.cfg.out / "motion.csv").open("w", buffering=1)
         self.log.write("time_s,x_m,y_m,z_m,window_updates\n")
 
-    def on_image(self, name, msg):
+    def on_image(self, name: str, msg: Image) -> None:
+        """Count native camera events and retain the latest requested frame."""
         if self.timing and msg.data:
             self.timing.event("native." + name)
         if self.record:
             self.images[name] = msg
 
-    def stats(self, msg):
+    def stats(self, msg: WorldStatistics) -> None:
+        """Update simulation time even in worlds without a tracked robot."""
         self.sim_time = msg.sim_time.sec + msg.sim_time.nsec * 1.0e-9
 
-    def pose(self, msg):
-        if self.timing:
-            arrival = time.perf_counter()
+    def pose(self, msg: Pose_V) -> None:
+        """Resolve the chassis, camera mounts and loose rocks from one pose batch."""
+        arrival = time.perf_counter() if self.timing else 0.0
         scene = self.scene
         poses = {p.name: p for p in msg.pose}
-        if scene.tracked_model not in poses:
+        if scene.tracked_model is None or scene.tracked_model not in poses:
             return
         base = matrix(poses[scene.tracked_model])
+        head: HeadPose
         if scene.rover is not None:
             if "head_pitch_link" not in poses:
                 return
@@ -146,20 +195,24 @@ class Bridge:
         self.latest = (msg.header, base, head, rocks)
         stamp = msg.header.stamp
         t = stamp.sec + stamp.nsec * 1.0e-9
-        if scene.rover is not None:
+        if isinstance(head, np.ndarray):
             self.history.append((t, head, base, rocks))
         if self.timing:
             self.timing.pose(t, arrival, base[:3, 3])
 
-    def on_scan(self, msg):
+    def on_scan(self, msg: LaserScan) -> None:
+        """Measure the time to mask and publish a native lidar scan."""
         with self.span("lidar.mask"):
             self.mask_scan(msg)
 
-    def mask_scan(self, msg):
+    def mask_scan(self, msg: LaserScan) -> None:
+        """Filter invalid and obstructed beams and publish the resulting point cloud."""
         try:
             if (msg.vertical_count, msg.count) != self.aperture.shape:
                 raise ValueError("Gazebo scan and OS1 profile shapes differ")
-            r = np.fromiter(msg.ranges, dtype="f", count=len(msg.ranges)).reshape(self.aperture.shape)
+            r = np.fromiter(msg.ranges, dtype="f", count=len(msg.ranges)).reshape(
+                self.aperture.shape
+            )
             r[~(self.aperture & np.isfinite(r) & (r >= msg.range_min) & (r <= msg.range_max))] = (
                 np.nan
             )
@@ -172,18 +225,20 @@ class Bridge:
         except Exception as exc:
             self.failure = exc
 
-    def request(self, name, message):
+    def request(self, name: str, message: WorldControl | EntityFactory_V | Entity) -> None:
+        """Send a blocking world command and require a positive response."""
         ok, resp = self.node.request("/world/lunar/" + name, message, type(message), Boolean, 20000)
         if not (ok and resp.data):
             raise RuntimeError("Gazebo rejected or timed out on " + name)
 
-    def refresh(self, x, y):
+    def refresh(self, x: float, y: float) -> None:
+        """Refresh terrain at the tracked position when tiles or track depths change."""
         if not self.scene.needs_update(x, y):
             return
         with self.span("terrain.refresh"):
             self._refresh(x, y)
 
-    def _refresh(self, x, y):
+    def _refresh(self, x: float, y: float) -> None:
         # Keep the rover supported during the swap. Create incoming tiles
         # before retiring outgoing ones and resume only on success.
         rolling = self.scene.window.needs_update(x, y)
@@ -205,7 +260,7 @@ class Bridge:
                 self.timing.event("terrain.roll")
         if self.scene.tracks:
             self.committed_surface = self.scene.tracks.raw
-            if any(m.get("name").startswith("surface_") for m in added):
+            if any(m.attrib["name"].startswith("surface_") for m in added):
                 self.surface_updates += 1
                 if self.timing:
                     self.timing.event("terrain.surface")
@@ -228,11 +283,13 @@ class Bridge:
                 flush=True,
             )
 
-    def render_os1(self, ray, header, head):
+    def render_os1(self, ray: RaySensors, header: Header, head: np.ndarray) -> None:
+        """Publish a ray-traced OS1 cloud at the supplied mast pose and simulation time."""
         with self.span("photo.lidar"):
             ranges, xyz = ray.scan(head)
         msg = point_message(xyz, header)
         msg.header.ClearField("data")
+        assert self.scene.rover is not None
         msg.header.data.add(key="frame_id", value=[self.scene.rover.profile["frame"]])
         self.ray_cloud.publish(msg)
         if self.timing:
@@ -247,18 +304,26 @@ class Bridge:
                 stamp=header.stamp.sec + header.stamp.nsec * 1e-9,
             )
 
-    def render(self, ray, header, base, head, rocks, samples):
-        # All sensors in an exposure use the same poses and terrain revision.
+    def render(
+        self,
+        ray: RaySensors,
+        header: Header,
+        base: np.ndarray,
+        head: HeadPose,
+        rocks: RockPoses,
+        samples: int,
+    ) -> None:
+        """Publish all photometric sensors using one set of poses and terrain meshes."""
         with self.span("photo.rocks"):
             ray.update_rocks(rocks)
-        if self.scene.rover is not None:
+        if isinstance(head, np.ndarray):
             self.render_os1(ray, header, head)
         for name, (linear_pub, display_pub) in self.publishers.items():
             camera = self.scene.cameras.get(name)
-            if camera and head[name] is None:
+            if isinstance(head, dict) and head[name] is None:
                 continue
             with self.span("photo.camera." + name):
-                if camera:
+                if isinstance(head, dict):
                     frames, _ = ray.camera(name, world_pose=head[name], disc_samples=samples)
                 else:
                     frames, _ = ray.camera(name, head, base=base, disc_samples=samples)
@@ -289,9 +354,10 @@ class Bridge:
         self.last_photo_s = header.stamp.sec + header.stamp.nsec * 1e-9
         self.captures += 1
 
-    def save(self):
+    def save(self) -> RunReport:
+        """Save native frames, the nearest scan pose and a summary of the live session."""
         out = self.scene.cfg.out
-        results = dict(
+        results = RunReport(
             rolls=self.rolling,
             surface_updates=self.surface_updates,
             photometric_pairs=self.captures,
@@ -313,6 +379,7 @@ class Bridge:
                 nonzero_pixels=nonzero,
             )
         if self.scan is not None and self.history:
+            assert self.scene.rover is not None
             r, xyz, t, surface = self.scan
             # Jetty LaserScan.world_pose can be parent-relative. Match simulation timestamps.
             time_s, head, base, rocks = min(list(self.history), key=lambda q: abs(q[0] - t))
@@ -340,7 +407,16 @@ class Bridge:
         (out / "run.json").write_text(json.dumps(results, indent=2) + "\n")
         return results
 
-    def loop(self, process, pool, rate, samples, until, timeout):
+    def loop(
+        self,
+        process: subprocess.Popen[bytes],
+        pool: ThreadPoolExecutor,
+        rate: float,
+        samples: int,
+        until: float,
+        timeout: float,
+    ) -> None:
+        """Follow live poses, stream terrain and schedule at most one exposure at a time."""
         rendering = None
         start = time.monotonic()
         last = last_render = -1.0e9
@@ -403,7 +479,19 @@ class Bridge:
             raise RuntimeError(f"Gazebo stopped early (exit {process.returncode})")
 
 
-def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record, timing=None):
+def launch(
+    scene: Scene,
+    world: Path,
+    *,
+    headless: bool,
+    rate: float,
+    disc_samples: int,
+    until: float,
+    timeout: float,
+    record: bool,
+    timing: DriveWindow | None = None,
+) -> None:
+    """Run Jetty and its sensor bridge, then drain the renderer and stop the server."""
     # Leave ordinary Jetty transport settings untouched. Optional server command
     # supports the standalone Jetty executable alongside the 'gz sim' wrapper.
     env = os.environ.copy()
@@ -428,6 +516,7 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
         env["GZ_TRANSPORT_ZENOH_CONFIG_OVERRIDE"] = env["LUNAR_SERVER_ZENOH"]
     process = subprocess.Popen([*cmd, "-r", str(world)], env=env, start_new_session=True)
     bridge = None
+    results = None
     try:
         bridge = Bridge(scene, rate > 0, record, timing)
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="lunar-sensors") as pool:
@@ -456,7 +545,10 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
             if record or not timing:
                 results = bridge.save()
                 print(json.dumps(results))
-    if record and scene.robot:
+    if not record:
+        return
+    assert bridge is not None and results is not None
+    if scene.robot:
         for name, camera in scene.cameras.items():
             if camera.topic and name not in results["images"]:
                 raise RuntimeError(
@@ -466,7 +558,7 @@ def launch(scene, world, *, headless, rate, disc_samples, until, timeout, record
                 raise RuntimeError(f"Missing photometric camera pose for {name}")
             if not rate and not camera.topic:
                 raise RuntimeError(f"Set <topic> on {name} to record native images")
-    elif record and scene.cfg.sensors:
+    elif scene.cfg.sensors:
         if not all(name in results["images"] for name in scene.cfg.cameras) or not results.get(
             "valid"
         ):

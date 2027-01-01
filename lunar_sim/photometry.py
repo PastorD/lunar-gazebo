@@ -4,10 +4,13 @@ Inputs use the same frame and point away from the surface. Geometry, units,
 references, fit domains and camera integration are in docs/photometry.md.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from math import isfinite, pi, radians, sqrt, tan
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 MODELS = ("lambert", "lommel_seeliger", "lroc4", "lroc7", "shkuratov", "hapke")
 _EPS = 1e-12
@@ -25,7 +28,7 @@ class HapkeParameters:
     h: float = 0.08
     roughness_deg: float = 23.4
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not (0 <= self.w <= 1 and 0 <= self.b < 1 and -1 <= self.c <= 1):
             raise ValueError("Invalid Hapke albedo or phase parameters")
         if not (
@@ -50,17 +53,19 @@ class ShkuratovParameters:
     m: float = 2.18475704
 
     @classmethod
-    def lola_1064(cls, normal_albedo):
+    def lola_1064(cls, normal_albedo: float) -> ShkuratovParameters:
         """Walker et al. (2024), Table 1, highlands, passive LOLA data."""
         return cls(normal_albedo=normal_albedo, nu=0.52, mu1=17.0906, mu2=0.6814, m=2.3736)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         values = (self.normal_albedo, self.nu, self.mu1, self.mu2, self.m)
         if not all(isfinite(x) and x >= 0 for x in values):
             raise ValueError("Shkuratov coefficients must be finite and nonnegative")
 
 
-def _rough_geometry(mu0, mu, cos_g, theta_deg):
+def _rough_geometry(
+    mu0: np.ndarray, mu: np.ndarray, cos_g: np.ndarray, theta_deg: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | float]:
     """Hapke (1984) effective cosines and rough surface shadowing factor."""
     if theta_deg == 0:
         return mu0, mu, 1.0
@@ -68,7 +73,8 @@ def _rough_geometry(mu0, mu, cos_g, theta_deg):
     t = tan(radians(theta_deg))
     chi = 1 / sqrt(1 + pi * t * t)
 
-    def geometry(u):
+    def geometry(u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Evaluate the roughness terms for one set of direction cosines."""
         s = np.sqrt(1 - u * u)
         cot = u / np.maximum(t * s, _EPS)
         e1 = np.exp((-2 / pi) * cot)
@@ -100,7 +106,7 @@ def _rough_geometry(mu0, mu, cos_g, theta_deg):
     return mu0_eff, mu_eff, shadow
 
 
-def _hapke(mu0, mu, g, p):
+def _hapke(mu0: np.ndarray, mu: np.ndarray, g: np.ndarray, p: HapkeParameters) -> np.ndarray:
     """Two-term Henyey–Greenstein, SHOE and isotropic multiple scattering."""
     cos_g = np.cos(g)
     # At normal incidence the roughness exponentials approach zero.
@@ -113,8 +119,8 @@ def _hapke(mu0, mu, g, p):
     gamma = sqrt(1 - p.w)
     r0 = (1 - gamma) / (1 + gamma)
 
-    def h(x):
-        # Hapke (2002) approximation for Chandrasekhar's H function.
+    def h(x: np.ndarray) -> np.ndarray:
+        """Approximate Chandrasekhar's H function following Hapke (2002)."""
         log_term = np.log1p(1 / np.maximum(x, _EPS))
         return 1 / (1 - p.w * x * (r0 + (0.5 - r0 * x) * log_term))
 
@@ -122,7 +128,9 @@ def _hapke(mu0, mu, g, p):
     return p.w / 4 * (i_eff / (i_eff + e_eff)) * shadow * ((1 + surge) * phase + imsa)
 
 
-def _shkuratov(mu0, mu, g, p):
+def _shkuratov(
+    mu0: np.ndarray, mu: np.ndarray, g: np.ndarray, p: ShkuratovParameters
+) -> np.ndarray:
     """Shkuratov et al. (2011) with the semi-empirical Akimov disk."""
     # Project onto the bisector and its perpendicular in the scattering
     # plane. At opposition use gamma=0, cos(beta)=mu, for which D=1.
@@ -139,7 +147,14 @@ def _shkuratov(mu0, mu, g, p):
     return p.normal_albedo * phase * np.maximum(disk, 0.0)
 
 
-def radiance_factor(mu0, mu, phase_rad, model="hapke", *, parameters=None):
+def radiance_factor(
+    mu0: ArrayLike,
+    mu: ArrayLike,
+    phase_rad: ArrayLike,
+    model: str = "hapke",
+    *,
+    parameters: HapkeParameters | ShkuratovParameters | None = None,
+) -> np.ndarray:
     """Compute I/F from cos(incidence), cos(emission) and phase in radians.
 
     Pass geometrically consistent, broadcastable values. Unlit or invisible
@@ -190,13 +205,15 @@ def radiance_factor(mu0, mu, phase_rad, model="hapke", *, parameters=None):
             )
         )
     elif model == "shkuratov":
+        assert parameters is None or isinstance(parameters, ShkuratovParameters)
         value = _shkuratov(a, b, g, parameters or ShkuratovParameters())
     else:
+        assert parameters is None or isinstance(parameters, HapkeParameters)
         value = _hapke(a, b, g, parameters or HapkeParameters())
     return np.where(valid, value, 0.0)
 
 
-def _unit(vector):
+def _unit(vector: ArrayLike) -> np.ndarray:
     v = np.asarray(vector, dtype=float)
     if v.ndim == 0 or v.shape[-1] != 3:
         raise ValueError("Expected a direction with shape (..., 3)")
@@ -205,8 +222,15 @@ def _unit(vector):
 
 
 def shade(
-    normals, sun, view, model="hapke", *, relative_albedo=1.0, visibility=1.0, parameters=None
-):
+    normals: ArrayLike,
+    sun: ArrayLike,
+    view: ArrayLike,
+    model: str = "hapke",
+    *,
+    relative_albedo: ArrayLike = 1.0,
+    visibility: ArrayLike = 1.0,
+    parameters: HapkeParameters | ShkuratovParameters | None = None,
+) -> np.ndarray:
     """Direct monochromatic I/F per facet. Vectors point *from* the surface.
 
     normals, sun and view have shape (..., 3). Zero vectors mask missing
@@ -221,4 +245,4 @@ def shade(
     else:
         g = np.arccos(np.clip(np.einsum("...i,...i->...", s, v), -1.0, 1.0))
     value = radiance_factor(mu0, mu, g, model, parameters=parameters)
-    return value * np.clip(visibility, 0, 1) * np.maximum(relative_albedo, 0)
+    return value * np.clip(visibility, 0, 1) * np.maximum(np.asarray(relative_albedo), 0)

@@ -1,23 +1,26 @@
-"""Plan random lunar traverses and record synthetic ROS 2 bags without a DDS graph."""
+"""Plan random lunar traverses and record simulated sensor topics with ros2 bag record."""
+
+from __future__ import annotations
 
 import argparse
 import csv
 import hashlib
 import json
 import math
+import multiprocessing
 import os
+import shutil
 import tempfile
 import tomllib
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from PIL import Image
-from rosbags.rosbag2 import Reader
 
 from . import __version__
-from .bags import Bag
 from .dem import SITES
 from .drive_state import generate_motion
 from .photometry import MODELS
@@ -29,8 +32,10 @@ from .world import ROCK_SHADOWS, Config, Scene
 
 @dataclass(frozen=True)
 class Campaign:
+    """Route constraints, terrain seeds and ROS sensor sampling rates."""
+
     site: str = "mouton"
-    area_m: tuple = (-120, -120, 120, 120)
+    area_m: tuple[float, float, float, float] = (-120, -120, 120, 120)
     terrain_seed: int = 18
     crater_density: float = 0.6
     rock_density: float = 0.7
@@ -55,7 +60,7 @@ class Campaign:
     headlight_intensity: float = Config.headlight_intensity
     rock_shadows: str = Config.rock_shadows
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.rock_shadows not in ROCK_SHADOWS:
             raise ValueError(f"Choose rock_shadows from {ROCK_SHADOWS}")
         if self.site not in SITES or self.photometry not in MODELS:
@@ -89,13 +94,13 @@ class Campaign:
             raise ValueError("Density multipliers must be finite and nonnegative")
 
 
-def _json(path, values):
+def _json(path: Path, values: object) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(values, indent=2, allow_nan=False) + "\n")
     tmp.replace(path)
 
 
-def _scene(cfg, out, cache):
+def _scene(cfg: Campaign, out: Path, cache: Path) -> Scene:
     lat, lon = SITES[cfg.site]
     scene = Scene(
         Config(
@@ -123,11 +128,13 @@ def _scene(cfg, out, cache):
         rock_density=cfg.rock_density,
         clear_radius=0,
     )
+    assert scene.rover is not None
     scene.rover.profile["columns"] = cfg.lidar_columns
     return scene
 
 
-def plan(cfg, scene, out):
+def plan(cfg: Campaign, scene: Scene, out: Path) -> dict[str, Any]:
+    """Save the sampled paths, waypoints and reproducibility manifest."""
     planner = Planner(scene.terrain, cfg.area_m, cfg.max_slope_deg)
     paths, stats = [], []
     for i, (path, item) in enumerate(
@@ -199,7 +206,7 @@ def plan(cfg, scene, out):
     return manifest
 
 
-def _digest(path):
+def _digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -207,7 +214,8 @@ def _digest(path):
 class Survey:
     """Hold one ray scene per process. For large areas, roll it along each route."""
 
-    def __init__(self, cfg, out, cache):
+    def __init__(self, cfg: Campaign, out: Path, cache: Path, domain: int) -> None:
+        self.domain = domain
         self.cfg, self.out = cfg, out
         self.scene = _scene(cfg, out, cache)
         west, south, east, north = cfg.area_m
@@ -225,30 +233,37 @@ class Survey:
         if self.fixed:
             self.move(*centre)
 
-    def move(self, x, y):
+    def move(self, x: float, y: float) -> None:
+        """Refresh the ray scene when a route crosses a terrain window boundary."""
         if self.ray is None or (not self.fixed and self.scene.needs_update(x, y)):
             if self.ray is not None:
                 self.ray.close()
             self.scene.update(x, y, export=False)
             self.ray = RaySensors(self.scene)
 
-    def record(self, i):
+    def record(self, i: int) -> dict[str, Any]:
+        """Record a single verified route and atomically publish its output directory."""
+        from .recording import record
+
         cfg, scene = self.cfg, self.scene
+        assert scene.rover is not None
         with np.load(self.out / "paths.npz") as data:
             route = {k: data[f"{k}_{i}"] for k in ("x", "y", "s", "heading", "curvature")}
         dest = self.out / f"route_{i:03d}"
         motion = generate_motion(route, scene.terrain, scene.rover, cfg.speed_mps, cfg.motion_hz)
         distance = 0.0
         prev = None
-        best = -1
+        best = -1.0
+        preview = None
+        preview_time = t = 0.0
         returns = 0
         with tempfile.TemporaryDirectory(dir=self.out, prefix=f".{dest.name}-") as tmp:
             job = Path(tmp)
             bag = job / "bag"
-            with Bag(bag, scene.rover, cfg.width) as writer:
+            with record(bag, scene.rover, cfg.width, self.domain) as samples:
                 for n, state in enumerate(motion):
                     t, pose = state[:2]
-                    writer.motion(*state)
+                    samples.motion(*state)
                     xy = pose[:2, 3]
                     if prev is not None:
                         distance += float(np.linalg.norm(xy - prev))
@@ -258,21 +273,21 @@ class Survey:
                     if not (image or scan):
                         continue
                     self.move(*xy)
+                    assert self.ray is not None
                     head = pose @ scene.rover.frames["head_pitch_link"]
                     if image:
                         channels, _ = self.ray.camera("stereo_left", head, base=pose)
                         gray = display(channels[cfg.photometry])
-                        writer.camera(t, gray)
+                        samples.camera(gray)
                         variation = gray.std()
                         if variation > best:
                             best, preview, preview_time = variation, gray, t
                     if scan:
                         ranges, xyz = self.ray.scan(head)
                         returns += int(np.isfinite(ranges).sum())
-                        writer.lidar(t, xyz)
-            with Reader(bag) as reader:
-                topics = {c.topic: c.msgcount for c in reader.connections}
-            if len(topics) != 9 or min(topics.values()) < 1 or returns == 0:
+                        samples.lidar(xyz)
+            topics = dict(samples.counts)
+            if returns == 0 or preview is None:
                 raise RuntimeError(f"Invalid bag {i}, {topics}, valid returns {returns}")
             (mcap,) = bag.glob("*.mcap")
             result = {
@@ -296,16 +311,18 @@ class Survey:
         return result
 
 
-def _worker(cfg, out, cache):
-    global survey
-    survey = Survey(cfg, out, cache)
+def _batch(
+    cfg: Campaign, out: Path, cache: Path, domain: int, pending: list[int]
+) -> dict[int, dict[str, Any]]:
+    survey = Survey(cfg, out, cache, domain)
+    try:
+        return {i: survey.record(i) for i in pending}
+    finally:
+        if survey.ray is not None:
+            survey.ray.close()
 
 
-def _write(i):
-    return survey.record(i)
-
-
-def _existing(folder):
+def _existing(folder: Path) -> dict[str, Any]:
     data = json.loads((folder / "record.json").read_text())
     (mcap,) = (folder / "bag").glob("*.mcap")
     if _digest(mcap) != data["sha256"] or not (mcap.parent / "metadata.yaml").is_file():
@@ -313,13 +330,21 @@ def _existing(folder):
     return data
 
 
-def run(cfg, out, cache, workers=1, resume=False, plan_only=False):
+def run(
+    cfg: Campaign,
+    out: Path,
+    cache: Path,
+    workers: int = 1,
+    resume: bool = False,
+    plan_only: bool = False,
+) -> dict[str, Any]:
+    """Plan or resume a survey and summarize the completed recordings."""
     if workers < 1:
         raise ValueError("Use at least one worker")
     out.mkdir(parents=True, exist_ok=True)
     scene = _scene(cfg, out, cache)
     if resume:
-        meta = json.loads((out / "plan.json").read_text())
+        meta: dict[str, Any] = json.loads((out / "plan.json").read_text())
         # A missing shadow mode means per-facet visibility, even when resuming.
         meta["config"].setdefault("rock_shadows", "facet")
         if (
@@ -340,16 +365,36 @@ def run(cfg, out, cache, workers=1, resume=False, plan_only=False):
         else:
             pending.append(item["id"])
     if cfg.record and not plan_only and pending:
-        if workers == 1:
-            writer = Survey(cfg, out, cache)
-            for i in pending:
-                meta["routes"][i - 1].update(writer.record(i))
+        if not shutil.which("ros2"):
+            raise RuntimeError(
+                "Source ROS 2 with ros2bag and rosbag2_storage_mcap, or use --plan-only"
+            )
+        try:
+            from . import recording  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError(
+                f"ROS 2 recording requires a matching ROS Python environment: {exc}"
+            ) from exc
+        # A separate DDS domain per worker keeps /clock, /tf and all sensors isolated.
+        count = min(workers, len(pending))
+        domain = int(os.environ.get("ROS_DOMAIN_ID", "0"))
+        if domain < 0 or domain + count > 233:
+            raise ValueError("Choose ROS_DOMAIN_ID and workers within domains 0 through 232")
+        if count == 1:
+            batches = [_batch(cfg, out, cache, domain, pending)]
         else:
+            # Embree and DDS both start threads. Forking can inherit locked state.
             with ProcessPoolExecutor(
-                min(workers, len(pending)), initializer=_worker, initargs=(cfg, out, cache)
+                count, mp_context=multiprocessing.get_context("spawn")
             ) as pool:
-                for i, result in zip(pending, pool.map(_write, pending), strict=True):
-                    meta["routes"][i - 1].update(result)
+                tasks = [
+                    pool.submit(_batch, cfg, out, cache, domain + k, pending[k::count])
+                    for k in range(count)
+                ]
+                batches = [task.result() for task in tasks]
+        for batch in batches:
+            for i, result in batch.items():
+                meta["routes"][i - 1].update(result)
     routes = meta["routes"]
     meta["total_straight_m"] = sum(r["straight_length_m"] for r in routes)
     meta["total_planned_m"] = sum(r["horizontal_length_m"] for r in routes)
@@ -362,7 +407,8 @@ def run(cfg, out, cache, workers=1, resume=False, plan_only=False):
     return meta
 
 
-def main():
+def main() -> None:
+    """Parse a campaign and run the trajectory collection command."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=f"lunar-gazebo {__version__}")
     parser.add_argument("--config", type=Path, help="Campaign TOML file")

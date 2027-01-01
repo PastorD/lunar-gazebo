@@ -3,7 +3,9 @@
 import json
 import shutil
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -16,13 +18,15 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is needed to run t
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def evaluate(expression, data):
+def evaluate(expression: str, data: Sequence[Sequence[object]]) -> list[Any]:
+    """Run one geometry expression per input in Node and decode its JSON output."""
     script = f"""
     require('./web/geometry.js');
     const inputs = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
     const output = inputs.map(args => {{ {expression} }});
     console.log(JSON.stringify(output));
     """
+    assert NODE is not None
     result = subprocess.run(
         [NODE, "-e", script],
         cwd=ROOT,
@@ -35,7 +39,8 @@ def evaluate(expression, data):
     return json.loads(result.stdout)
 
 
-def test_craters():
+def test_craters() -> None:
+    """Match browser crater profiles and lifetimes to the Python model."""
     args = [
         (d, ratio, age)
         for ratio in [0.06, 0.1, 0.11, 0.125, 0.16]
@@ -54,7 +59,8 @@ def test_craters():
         np.testing.assert_allclose(z, expected.profile, atol=1e-10, rtol=0)
 
 
-def test_half_frame_ties():
+def test_half_frame_ties() -> None:
+    """Match interpolation at exact and nearly exact half-frame ages."""
     # 1095 steps at fresh d/D 0.11 place both 10% and 70% at half frames.
     # 1225 steps at 0.12 expose cases when the age round trip nudges a tie.
     args = [
@@ -68,7 +74,8 @@ def test_half_frame_ties():
         assert floor == pytest.approx(expected.profile[0], abs=1e-10)
 
 
-def test_rock_triangles():
+def test_rock_triangles() -> None:
+    """Compare ordered triangle corners across seeds, sizes and resolutions."""
     args = [
         (0, 0.07, False, 0.025),
         (42, 0.22, True, 0.025),
@@ -91,7 +98,8 @@ def test_rock_triangles():
         np.testing.assert_allclose(actual, v[f], atol=1e-8, rtol=0)
 
 
-def test_rock_stages_share_dimensions():
+def test_rock_stages_share_dimensions() -> None:
+    """Keep rock dimensions fixed as the geometry gains detail."""
     pack = rock_pack(37)
     outputs = evaluate(
         """const mesh = LunarGeometry.rock(...args);
@@ -109,7 +117,8 @@ def test_rock_stages_share_dimensions():
         previous = v
 
 
-def test_crater_export():
+def test_crater_export() -> None:
+    """Check the extent, resolution and relief of an exported crater."""
     summary = evaluate(
         """const c = LunarGeometry.crater(...args);
            const {vertices:v, faces:f} = LunarGeometry.craterMesh(args[0], c.profile);

@@ -7,27 +7,36 @@ sources, model validity and the distinction between synthetic and DEM data.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from . import obj_writer
 
+Bounds = tuple[float, float, float, float]
+Seam = tuple[int, int, int, int]
+Candidate = tuple[float, float, float, int, int | None]
+RockPart = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
-def _generator(*keys):
+
+def _generator(*keys: int) -> np.random.Generator:
     """Signed global cell indices, independent of visit order and hash salt."""
     return np.random.default_rng([int(k) % 2**64 for k in keys])
 
 
-def _sizes(rng, lo, hi, exponent, n):
+def _sizes(
+    rng: np.random.Generator, lo: float, hi: float | np.ndarray, exponent: float, n: int
+) -> np.ndarray:
     # Inverse of the truncated cumulative power law N(>d) = C d^-exponent.
     return (lo**-exponent + (hi**-exponent - lo**-exponent) * rng.random(n)) ** (-1 / exponent)
 
 
-def lifetime_myr(diameter):
+def lifetime_myr(diameter: float) -> float:
     """Log interpolation of Fassett et al. (2022), Table 1, Trask case."""
     diameter_m = [1, 1.41, 2, 2.83, 4, 5.66, 8, 10, 11.31, 16, 20, 22.63, 32, 40]
     lifetime = [
@@ -56,7 +65,7 @@ _RADII = np.linspace(0, 2.5, 101)
 
 
 @lru_cache(maxsize=32)
-def _diffuse(depth):
+def _diffuse(depth: float) -> np.ndarray:
     """Dimensionless radial profiles from fresh until the 0.04 d/D cutoff."""
     r = _RADII
     z = depth * (-0.8 * np.maximum(1 - r * r, 0.0) + 0.2 * np.exp(-(((r - 1) / 0.22) ** 2)))
@@ -77,6 +86,8 @@ def _diffuse(depth):
 
 @dataclass(frozen=True)
 class Crater:
+    """A crater with a reproducible initial shape and degradation age."""
+
     x: float
     y: float
     diameter: float
@@ -85,20 +96,25 @@ class Crater:
     seed: int
 
     @cached_property
-    def fraction(self):
+    def fraction(self) -> float:
+        """Return age as a fraction of the crater lifetime, capped at one."""
         return min(1.0, self.age_myr / lifetime_myr(self.diameter))
 
     @cached_property
-    def profile(self):
+    def profile(self) -> np.ndarray:
+        """Scale the diffused radial profile to the crater diameter in metres."""
         steps = _diffuse(round(self.fresh_depth_ratio, 2))
         return self.diameter * steps[round(self.fraction * (len(steps) - 1))]
 
-    def elevation(self, distance):
+    def elevation(self, distance: ArrayLike) -> np.ndarray | float:
+        """Interpolate the height change at each distance from the centre."""
         return np.interp(2 * np.asarray(distance) / self.diameter, _RADII, self.profile, right=0.0)
 
 
 @dataclass(frozen=True)
 class Rock:
+    """One clast with a stable seed and optional parent crater."""
+
     x: float
     y: float
     z: float  # underlying ground, before burial
@@ -107,17 +123,18 @@ class Rock:
     source: int | None = None  # crater seed, or None for background
 
 
-def _cells(box, size=8):
+def _cells(box: Bounds, size: float = 8) -> Iterator[tuple[int, int]]:
     x0, y0, x1, y1 = box
     for i in range(math.floor(x0 / size), math.floor(x1 / size) + 1):
         for j in range(math.floor(y0 / size), math.floor(y1 / size) + 1):
             yield i, j
 
 
-def _roughness(x, y, seed):
+def _roughness(x: np.ndarray, y: np.ndarray, seed: int) -> np.ndarray:
     """Smooth global value noise with wavelengths from decimetres to metres."""
 
-    def value(i, j):
+    def value(i: np.ndarray, j: np.ndarray) -> np.ndarray:
+        """Compute reproducible noise at integer lattice points."""
         # Integer arithmetic wraps modulo 2^32, also at negative cell indices.
         v = (
             i.astype(np.uint32) * np.uint32(73856093)
@@ -147,15 +164,15 @@ class Terrain:
 
     def __init__(
         self,
-        dem: Callable,
-        seed=42,
-        clear_radius=0.0,
-        min_crater=0.50,
-        max_crater=12.0,
-        crater_density=1.0,
-        rock_density=1.0,
-        roughness=1.0,
-    ):
+        dem: Callable[[np.ndarray, np.ndarray], np.ndarray | float],
+        seed: int = 42,
+        clear_radius: float = 0.0,
+        min_crater: float = 0.50,
+        max_crater: float = 12.0,
+        crater_density: float = 1.0,
+        rock_density: float = 1.0,
+        roughness: float = 1.0,
+    ) -> None:
         if not (0 < min_crater < max_crater <= 40):
             raise ValueError("require 0 < min_crater < max_crater <= 40 metres")
         if min(clear_radius, crater_density, rock_density, roughness) < 0:
@@ -168,7 +185,7 @@ class Terrain:
             float(np.asarray(dem(np.zeros(1), np.zeros(1))).item()) if clear_radius else 0.0
         )
 
-    def _craters(self, i, j):
+    def _craters(self, i: int, j: int) -> tuple[Crater, ...]:
         return self._crater_cell(
             self.seed, self.crater_density, self.min_crater, self.max_crater, i, j
         )
@@ -177,7 +194,9 @@ class Terrain:
     # keeps its entire DEM alive after the scene has been discarded.
     @staticmethod
     @lru_cache(maxsize=512)
-    def _crater_cell(seed, density, lo, hi, i, j):
+    def _crater_cell(
+        seed: int, density: float, lo: float, hi: float, i: int, j: int
+    ) -> tuple[Crater, ...]:
         rng = _generator(seed, 1, i, j)
         n = rng.poisson(64 * density * 0.079433 * (lo**-2 - hi**-2))
         craters = []
@@ -197,7 +216,7 @@ class Terrain:
             )
         return tuple(craters)
 
-    def craters(self, x0, y0, x1, y1):
+    def craters(self, x0: float, y0: float, x1: float, y1: float) -> list[Crater]:
         """Centres in the half-open rectangle. Includes buried pad features."""
         return [
             c
@@ -206,7 +225,7 @@ class Terrain:
             if x0 <= c.x < x1 and y0 <= c.y < y1
         ]
 
-    def _nearby(self, x0, y0, x1, y1, reach):
+    def _nearby(self, x0: float, y0: float, x1: float, y1: float, reach: float) -> Iterator[Crater]:
         margin = self.max_crater * reach
         for cell in _cells((x0 - margin, y0 - margin, x1 + margin, y1 + margin)):
             for c in self._craters(*cell):
@@ -214,7 +233,7 @@ class Terrain:
                 if x0 - r <= c.x <= x1 + r and y0 - r <= c.y <= y1 + r:
                     yield c
 
-    def height(self, x, y):
+    def height(self, x: ArrayLike, y: ArrayLike) -> np.ndarray:
         """Sample unmeshed regolith, excluding boulders and dynamic wheel ruts."""
         x, y = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
         if not x.size:
@@ -242,19 +261,20 @@ class Terrain:
             z = self.pad_z + (z - self.pad_z) * t * t * (3 - 2 * t)
         return z.reshape(shape)
 
-    def _background(self, i, j):
+    def _background(self, i: int, j: int) -> tuple[Candidate, ...]:
         return self._background_cell(self.seed, self.rock_density, i, j)
 
     @staticmethod
     @lru_cache(maxsize=512)
-    def _background_cell(seed, density, i, j):
+    def _background_cell(seed: int, density: float, i: int, j: int) -> tuple[Candidate, ...]:
         rng = _generator(seed, 2, i, j)
         lo, hi, exponent = 0.07, 2.0, 2.51
-        n = rng.poisson(64 * density * 0.058 / 100 * (lo**-exponent - hi**-exponent))
+        n = int(rng.poisson(64 * density * 0.058 / 100 * (lo**-exponent - hi**-exponent)))
+        xy: np.ndarray = 8 * (rng.random((n, 2)) + (i, j))
         return tuple(
             (float(x), float(y), float(d), int(k), None)
             for (x, y), d, k in zip(
-                8 * (rng.random((n, 2)) + (i, j)),
+                xy,
                 _sizes(rng, lo, hi, exponent, n),
                 rng.integers(2**62, size=n),
             )
@@ -262,7 +282,7 @@ class Terrain:
 
     @staticmethod
     @lru_cache(maxsize=2048)
-    def _ejecta(seed, density, c):
+    def _ejecta(seed: int, density: float, c: Crater) -> tuple[Candidate, ...]:
         # Extrapolation to small fragments. See docs/terrain.md.
         if c.diameter < 1.0:
             return ()
@@ -283,7 +303,9 @@ class Terrain:
             if d > 0.07
         )
 
-    def _rock_candidates(self, x0, y0, x1, y1, min_size):
+    def _rock_candidates(
+        self, x0: float, y0: float, x1: float, y1: float, min_size: float
+    ) -> list[Candidate]:
         # A larger rock can suppress a smaller one across a tile boundary.
         # All rock diameters <= 2 m. Include a halo to avoid order dependence.
         if not self.rock_density:
@@ -313,7 +335,10 @@ class Terrain:
             bins.setdefault((i, j), []).append((x, y, d))
         return selected
 
-    def rocks(self, x0, y0, x1, y1, min_size=0.07):
+    def rocks(
+        self, x0: float, y0: float, x1: float, y1: float, min_size: float = 0.07
+    ) -> list[Rock]:
+        """Place rocks on unmeshed terrain within the half-open rectangle."""
         candidates = self._rock_candidates(x0, y0, x1, y1, min_size)
         z = self.height([r[0] for r in candidates], [r[1] for r in candidates])
         return [
@@ -323,15 +348,18 @@ class Terrain:
 
 @dataclass
 class Mesh:
+    """Indexed triangles, texture coordinates and optional shading constraints."""
+
     vertices: np.ndarray
     faces: np.ndarray
     uv: np.ndarray
-    edge_normals: tuple | None = None
+    edge_normals: tuple[np.ndarray, np.ndarray] | None = None
     normal_groups: np.ndarray | None = None
     albedo_scale: float = 1.0
 
     @cached_property
-    def normals(self):
+    def normals(self) -> np.ndarray:
+        """Compute vertex normals while respecting material seams and tile edges."""
         a, b, c = self.vertices[self.faces].transpose(1, 0, 2)
         areas = np.cross(b - a, c - a)
         n = len(self.vertices)
@@ -349,7 +377,7 @@ class Mesh:
             normals[indices] = slopes
         return normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-14)
 
-    def write_obj(self, path):
+    def write_obj(self, path: Path) -> Path:
         """Write indexed OBJ geometry with explicit unit normals and UVs."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -369,7 +397,7 @@ class Mesh:
 
 
 @lru_cache(maxsize=5)
-def _sphere(depth):
+def _sphere(depth: int) -> tuple[np.ndarray, np.ndarray]:
     """Icosphere with shared edge midpoints and outward oriented faces."""
     if depth == 0:
         g = (1 + math.sqrt(5)) / 2
@@ -413,25 +441,26 @@ def _sphere(depth):
         ]
     else:
         v, f = _sphere(depth - 1)
-        verts = list(v)
+        vertices = list(v)
         midpoints = {}
         faces = []
 
-        def mid(i, j):
+        def mid(i: int, j: int) -> int:
+            """Reuse one midpoint index for both faces sharing an edge."""
             key = min(i, j), max(i, j)
             if key not in midpoints:
-                midpoints[key] = len(verts)
-                verts.append(v[i] + v[j])
+                midpoints[key] = len(vertices)
+                vertices.append(v[i] + v[j])
             return midpoints[key]
 
         for a, b, c in f:
             ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
             faces.extend(((a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)))
-        verts = np.array(verts)
+        verts = np.array(vertices)
     return verts / np.linalg.norm(verts, axis=1, keepdims=True), np.array(faces, dtype=np.int32)
 
 
-def _rock_depth(diameter, step):
+def _rock_depth(diameter: float, step: float) -> int:
     """Icosphere depth tied to the terrain pitch and clast size in metres."""
     if step <= 0.025:
         return 4 if diameter >= 0.22 else 3
@@ -441,7 +470,7 @@ def _rock_depth(diameter, step):
 
 
 @lru_cache(maxsize=3)
-def _rock_uv(depth):
+def _rock_uv(depth: int) -> RockPart:
     """Cache wrapped cylindrical coordinates, duplicating only UV seam vertices."""
     v, f = _sphere(depth)
     uv = np.column_stack(
@@ -472,7 +501,7 @@ def _rock_uv(depth):
     return ids, remap[faces], uv[keep] * (2.0, 1.0), first[groups.ravel()]
 
 
-def _boulder(rock, step=0.0625):
+def _boulder(rock: Rock, step: float = 0.0625) -> RockPart:
     """A fractured clast with nested geometry across LOD transitions."""
     rng = _generator(rock.seed)
     depth = _rock_depth(rock.diameter, step)
@@ -508,15 +537,18 @@ def _boulder(rock, step=0.0625):
 
 @dataclass(frozen=True)
 class Level:
+    """Resolution and extent of one square terrain ring."""
+
     tile_size: float
     cells_per_side: int
     radius_in_tiles: int
 
     @property
-    def step(self):
+    def step(self) -> float:
+        """Return the vertex spacing in metres."""
         return self.tile_size / self.cells_per_side
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if (
             not self.tile_size > 0
             or self.cells_per_side < 2
@@ -533,7 +565,7 @@ DEFAULT_LEVELS = (Level(8, 128, 2), Level(16, 64, 2), Level(32, 64, 2))
 
 
 @lru_cache(maxsize=64)
-def _grid(n, seams):
+def _grid(n: int, seams: tuple[Seam, ...]) -> tuple[np.ndarray, np.ndarray, dict[int, np.ndarray]]:
     """Cell coordinates and triangle indices, including finer edge segments."""
     idx = np.arange((n + 1) ** 2).reshape(n + 1, n + 1)
     a = idx[:-1, :-1].ravel()
@@ -570,25 +602,29 @@ def _grid(n, seams):
 
 @dataclass(frozen=True)
 class Tile:
+    """A grid cell in a terrain ring with explicit transition seams."""
+
     terrain: Terrain
     level: Level
     index: int
     i: int
     j: int
-    seams: tuple = ()
+    seams: tuple[Seam, ...] = ()
 
     @property
-    def name(self):
+    def name(self) -> str:
+        """Return the Gazebo model name including the active seam arrangement."""
         variant = "".join("_%d_%d_%d_%d" % s for s in self.seams)
         return f"lunar_{self.index}_{self.i}_{self.j}{variant}"
 
     @property
-    def bounds(self):
+    def bounds(self) -> Bounds:
+        """Return west, south, east and north edges in local metres."""
         s = self.level.tile_size
         return self.i * s, self.j * s, (self.i + 1) * s, (self.j + 1) * s
 
     @cached_property
-    def _mesh(self):
+    def _mesh(self) -> Mesh:
         xy, faces, _ = _grid(self.level.cells_per_side, self.seams)
         coords = xy * self.level.step + self.bounds[:2]
         # On shared boundaries both meshes use the same physical normal
@@ -604,10 +640,11 @@ class Tile:
         vertices = np.column_stack((coords, heights[: len(coords)]))
         return Mesh(vertices, faces, coords / 2.0, (edge, normals))
 
-    def mesh(self):
+    def mesh(self) -> Mesh:
+        """Return the cached regolith mesh for this tile."""
         return self._mesh
 
-    def _ground(self, x, y):
+    def _ground(self, x: float, y: float) -> float:
         """Contact with rendered triangles, including coarse/fine transition fans."""
         x0, y0 = self.bounds[:2]
         n = self.level.cells_per_side
@@ -632,7 +669,8 @@ class Tile:
         )
 
     @cached_property
-    def rocks(self):
+    def rocks(self) -> tuple[Rock, ...]:
+        """Place visible clasts on the tessellated ground."""
         cutoff = max(0.07, self.level.step * 0.8)
         return tuple(
             Rock(x, y, self._ground(x, y), d, k, source)
@@ -640,15 +678,16 @@ class Tile:
         )
 
     @cached_property
-    def _rock_mesh(self):
+    def _rock_mesh(self) -> Mesh:
         return merge_rocks(_boulder(r, self.level.step) for r in self.rocks)
 
-    def rock_mesh(self):
+    def rock_mesh(self) -> Mesh:
         """Embedded clasts for standalone feature rendering without rigid bodies."""
         return self._rock_mesh
 
     @cached_property
-    def fixed_mesh(self):
+    def fixed_mesh(self) -> Mesh:
+        """Batch rocks large enough to remain fixed in the physics world."""
         return merge_rocks(
             _boulder(r, self.level.step) for r in self.rocks if r.diameter >= FIXED_DIAMETER
         )
@@ -658,7 +697,7 @@ FIXED_DIAMETER = 0.25
 ROCK_DENSITY = 2750.0  # kg/m³
 
 
-def merge_rocks(parts):
+def merge_rocks(parts: Iterable[RockPart]) -> Mesh:
     """Batch clasts without welding UVs or normals between different stones."""
     vertices, faces, uv, groups = [], [], [], []
     offset = 0
@@ -678,13 +717,17 @@ def merge_rocks(parts):
     )
 
 
-def placed_mesh(mesh, pose):
+def placed_mesh(mesh: Mesh, pose: np.ndarray) -> RockPart:
+    """Transform a local rock mesh for batching with its neighbours."""
     vertices = mesh.vertices @ pose[:3, :3].T + pose[:3, 3]
+    assert mesh.normal_groups is not None
     return vertices, mesh.faces, mesh.uv, mesh.normal_groups
 
 
 @dataclass
 class LooseRock:
+    """Geometry, pose and inertia inputs for a movable stone."""
+
     rock: Rock
     mesh: Mesh
     pose: np.ndarray
@@ -692,9 +735,12 @@ class LooseRock:
     size: np.ndarray
 
     @classmethod
-    def on_surface(cls, rock, tile, window, previous_pose=None):
+    def on_surface(
+        cls, rock: Rock, tile: Tile, window: RollingWindow, previous_pose: np.ndarray | None = None
+    ) -> LooseRock:
         # Remove the embedding offset. Keep body geometry independent of tile
         # resolution, including across changes of ownership at a seam.
+        """Fit a stone to nearby tiles or restore its last simulated pose."""
         v, f, uv, groups = _boulder(rock, min(0.0625, window.levels[0].step))
         center = 0.5 * (v.min(axis=0) + v.max(axis=0))
         v -= center
@@ -710,14 +756,15 @@ class LooseRock:
         pose[:2, 3] = center[:2]
         x0, y0, x1, y1 = tile.bounds
 
-        def clearance(point):
+        def clearance(point: np.ndarray) -> float:
+            """Find the vertical translation that seats this point on the terrain."""
             dx, dy, dz = point
             x, y = center[0] + dx, center[1] + dy
             if x0 <= x < x1 and y0 <= y < y1:
                 return tile._ground(x, y) - dz
             for other in window.tiles.values():
-                l, b, r, t = other.bounds
-                if l <= x < r and b <= y < t:
+                left, b, r, t = other.bounds
+                if left <= x < r and b <= y < t:
                     return other._ground(x, y) - dz
             return rock.z - dz
 
@@ -728,7 +775,7 @@ class LooseRock:
         return cls(rock, mesh, pose, ROCK_DENSITY * volume, size)
 
 
-def _side_seams(tile, neighbors):
+def _side_seams(tile: Tile, neighbors: Iterable[Tile]) -> Iterator[Seam]:
     """Report the sections of this tile that border denser grids."""
     x0, y0, x1, y1 = tile.bounds
     step = tile.level.step
@@ -754,20 +801,20 @@ def _side_seams(tile, neighbors):
 class RollingWindow:
     """Nested square LOD rings. Only tiles changed since update() are returned."""
 
-    def __init__(self, terrain: Terrain, levels=DEFAULT_LEVELS):
+    def __init__(self, terrain: Terrain, levels: Iterable[Level] = DEFAULT_LEVELS) -> None:
         self.terrain = terrain
         self.levels = tuple(levels)
         if not self.levels:
             raise ValueError("at least one terrain level is required")
-        self.snaps = [l.tile_size for l in self.levels[1:]] + [self.levels[-1].tile_size]
+        self.snaps = [level.tile_size for level in self.levels[1:]] + [self.levels[-1].tile_size]
         for k, (a, b) in enumerate(zip(self.levels, self.levels[1:])):
             ratio = b.tile_size / a.tile_size
             if (
-                not ratio.is_integer()
+                not float(ratio).is_integer()
                 or ratio < 2
                 or a.radius_in_tiles % int(ratio)
-                or not (b.step / a.step).is_integer()
-                or not (self.levels[0].tile_size / b.step).is_integer()
+                or not float(b.step / a.step).is_integer()
+                or not float(self.levels[0].tile_size / b.step).is_integer()
             ):
                 raise ValueError("LOD tiles, ring radii, spacings and seam endpoints must align")
             margin = b.tile_size * b.radius_in_tiles - a.tile_size * a.radius_in_tiles
@@ -777,13 +824,16 @@ class RollingWindow:
         self.bounds = None
         self._centers = None
 
-    def centers(self, x, y):
+    def centers(self, x: float, y: float) -> tuple[tuple[float, float], ...]:
+        """Snap each terrain ring to its alignment grid."""
         return tuple((math.floor(x / s + 0.5) * s, math.floor(y / s + 0.5) * s) for s in self.snaps)
 
-    def needs_update(self, x, y):
+    def needs_update(self, x: float, y: float) -> bool:
+        """Check if any level has moved to a new snapped centre."""
         return self.centers(x, y) != self._centers
 
-    def update(self, x, y):
+    def update(self, x: float, y: float) -> tuple[list[Tile], list[str]]:
+        """Reuse unchanged tiles and return added tiles and retired model names."""
         centers = self.centers(x, y)
         if centers == self._centers:
             return [], []

@@ -2,21 +2,26 @@
 
 import csv
 import json
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+
+Record = dict[str, Any]
+Repeats = dict[int, Record]
 
 PROFILES = ("physics", "lidar", "native", "full")
 METRICS = ("rtf", "sim_s", "wall_s", "setup_s", "distance_m", "displacement_m")
 
 
-def _stats(values):
+def _stats(values: Iterable[float]) -> dict[str, float]:
     q25, median, q75 = np.percentile(list(values), [25, 50, 75]).tolist()
     return {"median": median, "q25": q25, "q75": q75, "iqr": q75 - q25}
 
 
-def _summary(soil, profile, runs):
-    summary = {
+def _summary(soil: str, profile: str, runs: Collection[Record]) -> Record:
+    summary: Record = {
         "soil": soil,
         "profile": profile,
         "repeat_count": len(runs),
@@ -49,15 +54,23 @@ def _summary(soil, profile, runs):
     return summary
 
 
-def _aggregate(trials):
-    groups = {}
+def _aggregate(trials: list[Record]) -> tuple[list[Record], list[Record], list[Record]]:
+    groups: dict[tuple[str, str], Repeats] = {}
     for t in trials:
         runs = groups.setdefault((t["soil"], t["profile"]), {})
         if t["repeat"] in runs:
             raise ValueError("Duplicate repeat within a soil and profile")
         runs[t["repeat"]] = t
 
-    def compare(rows, baseline, previous, runs, soil, profile):
+    def compare(
+        rows: list[Record],
+        baseline: str | None,
+        previous: Repeats,
+        runs: Repeats,
+        soil: str,
+        profile: str,
+    ) -> None:
+        """Add the paired wall-time changes for one soil and sensor profile."""
         # Compute same-repeat, normalized wall cost differences before taking medians.
         pairs = sorted(previous.keys() & runs.keys())
         if pairs:
@@ -94,7 +107,7 @@ def _aggregate(trials):
     return summaries, increments, soil_changes
 
 
-def _csv_row(t):
+def _csv_row(t: Record) -> Record:
     row = {k: t[k] for k in ("soil", "profile", "repeat", "start_s", "end_s", *METRICS, "renderer")}
     for name in ("rolls", "surface_updates", "warmup_s", "pose_count"):
         row[name] = t.get(name)
@@ -106,13 +119,20 @@ def _csv_row(t):
     return row
 
 
-def _range(stats, spec=".3f"):
+def _range(stats: dict[str, float] | None, spec: str = ".3f") -> str:
     if stats is None:
         return "—"
     return f"{stats['median']:{spec}} [{stats['q25']:{spec}}, {stats['q75']:{spec}}]"
 
 
-def _report(machine, settings, summaries, increments, soil_changes, warnings):
+def _report(
+    machine: Mapping[str, object],
+    settings: Mapping[str, object],
+    summaries: list[Record],
+    increments: list[Record],
+    soil_changes: list[Record],
+    warnings: list[str],
+) -> str:
     lines = [
         "# Gazebo drive performance",
         "",
@@ -241,7 +261,9 @@ def _report(machine, settings, summaries, increments, soil_changes, warnings):
     return "\n".join(lines)
 
 
-def write_report(out: Path, machine: dict, settings: dict, trials: list[dict]):
+def write_report(
+    out: Path, machine: Mapping[str, object], settings: Mapping[str, object], trials: list[Record]
+) -> Record:
     """Write machine-readable trial data, a Markdown report and a terminal overview."""
     if not trials:
         raise ValueError("No completed benchmark trials")

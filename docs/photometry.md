@@ -80,7 +80,7 @@ from lunar_sim.photometry import shade
 
 sun = sun_position(-89, 15, 12, 270)
 print(sun.elevation_deg)  # 2.542°
-print(sun.azimuth_deg)    # 0°, clockwise from north
+print(sun.azimuth_deg)  # 0°, clockwise from north
 light_direction = -sun.direction  # SDF directional light propagation
 
 # Illustrate two identical horizontal patches behind ridges at different elevations.

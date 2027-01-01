@@ -9,7 +9,8 @@ from lunar_sim.rover import CAMERAS, Rover
 from ros2.commands import bindings
 
 
-def test_bridge_matches_controllers(tmp_path):
+def test_bridge_matches_controllers(tmp_path: Path) -> None:
+    """Match each ROS command and sensor topic to the generated rover."""
     root = ET.parse(Rover().write(tmp_path, "scm", 0, CAMERAS, 320))
     config = yaml.safe_load((Path(__file__).parents[1] / "ros2" / "bridge.yaml").read_text())
     assert len(set(m["ros_topic_name"] for m in config)) == len(config)

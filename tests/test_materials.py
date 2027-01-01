@@ -1,10 +1,15 @@
+"""Regolith and rock texture generation, encoding and display contrast."""
+
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
 from lunar_sim.materials import contrast_check, texture_arrays, write_materials
 
 
-def test_normalized_periodic_materials():
+def test_normalized_periodic_materials() -> None:
+    """Keep material channels in range and seamless across texture boundaries."""
     for name in ("regolith", "rock"):
         albedo, n, rough = texture_arrays(name, size=128)
         assert albedo.shape == n.shape == (128, 128, 3)
@@ -21,7 +26,8 @@ def test_normalized_periodic_materials():
                 assert across.mean() < 2 * jump.mean()
 
 
-def test_png_encoding(tmp_path):
+def test_png_encoding(tmp_path: Path) -> None:
+    """Verify image modes, dimensions and mean albedo after PNG encoding."""
     write_materials(tmp_path, size=64)
     assert len(list(tmp_path.glob("*.png"))) == 6
     for name in ("regolith", "rock"):
@@ -33,7 +39,8 @@ def test_png_encoding(tmp_path):
                     assert 75 < np.array(im).mean() < 130
 
 
-def test_display_contrast_regression():
+def test_display_contrast_regression() -> None:
+    """Bound texture contrast and separation between material types."""
     cv, difference = contrast_check()
     assert 0.33 < cv < 0.38
     assert 0.16 < difference < 0.20

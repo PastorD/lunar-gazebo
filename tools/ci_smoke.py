@@ -21,7 +21,8 @@ ROOT = Path("output/ci")
 CACHE = Path(os.environ.get("LUNAR_DEM_CACHE", Config.cache)).resolve()
 
 
-def data():
+def data() -> None:
+    """Populate the test DEM cache, retrying transient download errors."""
     for site in ("mouton", "pole"):
         for i in range(3):
             try:
@@ -33,7 +34,8 @@ def data():
                 time.sleep(3 * (i + 1))
 
 
-def argv(target, *args):
+def argv(target: Path, *args: str) -> list[str]:
+    """Build the headless simulator command for a CI run."""
     return [
         sys.executable,
         "-m",
@@ -52,14 +54,27 @@ def argv(target, *args):
     ]
 
 
-def drive():
+def drive() -> None:
+    """Verify motion, contact forces and rolling terrain across all soil modes."""
     # Keep an identical traverse for the wheel–soil comparison in docs/soil.md.
     for mode in ("rigid", "bekker-wong", "scm"):
         d = ROOT / mode
         subprocess.run(
             argv(
-                d, "--site", "mouton", "--seed", "42", "--yaw", "0", "--soil", mode,
-                "--speed", "0.86", "--physics-only", "--until", "18",
+                d,
+                "--site",
+                "mouton",
+                "--seed",
+                "42",
+                "--yaw",
+                "0",
+                "--soil",
+                mode,
+                "--speed",
+                "0.86",
+                "--physics-only",
+                "--until",
+                "18",
             ),
             check=True,
             timeout=300,
@@ -76,20 +91,36 @@ def drive():
     rocks()
 
 
-def rocks():
+def rocks() -> None:
+    """Test rock contact in a dedicated drop world."""
     from tools.rock_contact import run
 
     run(ROOT / "rocks", CACHE)
 
 
-def night():
+def night() -> None:
     """Compare native RGB and photometric exposures with the Sun below the ridge."""
     for enabled in (False, True):
         d = ROOT / ("night-on" if enabled else "night-off")
         command = argv(
-            d, "--record", "--site", "mouton", "--hour", "0", "--season", "90",
-            "--yaw", "68", "--seed", "43", "--width", "320", "--cameras", "left",
-            "--until", "0.72",
+            d,
+            "--record",
+            "--site",
+            "mouton",
+            "--hour",
+            "0",
+            "--season",
+            "90",
+            "--yaw",
+            "68",
+            "--seed",
+            "43",
+            "--width",
+            "320",
+            "--cameras",
+            "left",
+            "--until",
+            "0.72",
         )
         if enabled:
             command.append("--headlights")
@@ -103,12 +134,16 @@ def night():
         reflectance = np.load(d / "stereo_left_if.npy")
         assert np.isfinite(reflectance).all()
         if enabled:
-            assert rgb.std() > 3 and reflectance.std() > 1e-4, (rgb.std(), reflectance.std())
+            assert rgb.std() > 3 and reflectance.std() > 1e-4, (
+                rgb.std(),
+                reflectance.std(),
+            )
         else:
             assert not rgb.any() and not reflectance.any()
 
 
-def sensors():
+def sensors() -> None:
+    """Check camera and lidar measurements against the recorded scene."""
     d = ROOT / "sensors"
     subprocess.run(
         argv(
@@ -151,15 +186,33 @@ def sensors():
     benchmark()
 
 
-def benchmark():
+def benchmark() -> None:
+    """Check timing and sensor coverage during two short drives."""
     # Test the measurements, never a particular machine's speed.
     out = ROOT / "performance"
     subprocess.run(
         [
-            sys.executable, "-m", "tools.benchmark_sim", "--out", str(out),
-            "--cache", str(CACHE), "--repeat", "2", "--warmup", "1",
-            "--duration", "3", "--quality", "fast", "--width", "160",
-            "--cameras", "left", "--photo-hz", "2",
+            sys.executable,
+            "-m",
+            "tools.benchmark_sim",
+            "--out",
+            str(out),
+            "--cache",
+            str(CACHE),
+            "--repeat",
+            "2",
+            "--warmup",
+            "1",
+            "--duration",
+            "3",
+            "--quality",
+            "fast",
+            "--width",
+            "160",
+            "--cameras",
+            "left",
+            "--photo-hz",
+            "2",
         ],
         check=True,
         timeout=360,
@@ -168,26 +221,44 @@ def benchmark():
     assert len(report["trials"]) == 2
     for run in report["trials"]:
         assert run["rtf"] > 0 and run["displacement_m"] > 0.1 and run["sim_s"] >= 2.999
-        for stage in ("server", "rocker", "soil.contact", "terrain.refresh",
-                      "photo.primary", "photo.camera.stereo_left", "lidar.mask"):
+        for stage in (
+            "server",
+            "rocker",
+            "soil.contact",
+            "terrain.refresh",
+            "photo.primary",
+            "photo.camera.stereo_left",
+            "lidar.mask",
+        ):
             assert run["stages"][stage]["wall_s"] > 0, stage
         for prefix in ("native.", "photo."):
             for name in ("os1", "stereo_left"):
                 assert run["rates"][prefix + name]["count"] > 0, run["warnings"]
 
 
-def ros():
+def ros() -> None:
+    """Verify a recorded ROS 2 survey and drive the rover through DDS."""
     from lunar_sim.collect import Campaign, run
 
     # Exercise both the native Jazzy metadata parser and MCAP storage/transport.
-    cfg = Campaign(count=1, min_distance_m=8, max_distance_m=8, area_m=(-20, -20, 20, 20),
-                   motion_hz=4, width=64, lidar_columns=256)
+    cfg = Campaign(
+        count=1,
+        min_distance_m=8,
+        max_distance_m=8,
+        area_m=(-20, -20, 20, 20),
+        motion_hz=4,
+        width=64,
+        lidar_columns=256,
+    )
     out = ROOT / "survey"
     run(cfg, out, CACHE)
     bag = str(out / "route_001" / "bag")
     subprocess.run(["ros2", "bag", "info", bag], check=True, timeout=30)
-    subprocess.run(["ros2", "bag", "play", bag, "--rate", "5", "--disable-keyboard-controls"],
-                   check=True, timeout=60)
+    subprocess.run(
+        ["ros2", "bag", "play", bag, "--rate", "5", "--disable-keyboard-controls"],
+        check=True,
+        timeout=60,
+    )
 
     d = ROOT / "ros"
     # Start with speed zero. Only a command that arrives through DDS and the
@@ -226,8 +297,13 @@ def ros():
 
 if __name__ == "__main__":
     jobs = {
-        "dem": data, "drive": drive, "rocks": rocks, "sensors": sensors,
-        "night": night, "benchmark": benchmark, "ros": ros,
+        "dem": data,
+        "drive": drive,
+        "rocks": rocks,
+        "sensors": sensors,
+        "night": night,
+        "benchmark": benchmark,
+        "ros": ros,
     }
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("jobs", nargs="+", choices=jobs)

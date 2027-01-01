@@ -2,6 +2,7 @@
 
 import runpy
 import xml.etree.ElementTree as ET
+from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,7 +14,8 @@ ROOT = Path(__file__).parents[1]
 bringup = runpy.run_path(str(ROOT / "launch/lunar_gazebo_bringup.py"))
 
 
-def options(world_only=False, **overrides):
+def options(world_only: bool = False, **overrides: str) -> Namespace:
+    """Translate launch defaults and overrides with the real CLI parser."""
     schema = bringup["COMMON"] | bringup["WORLD" if world_only else "SIMULATION"]
     assert overrides.keys() <= schema.keys()
     values = {name: default for name, (default, _) in schema.items()}
@@ -21,17 +23,23 @@ def options(world_only=False, **overrides):
     return cli.parser().parse_args(bringup["arguments"](values, world_only=world_only))
 
 
-def test_night_launch():
+def test_night_launch() -> None:
+    """Forward night lighting and chassis camera settings through launch."""
     args = options(
-        local_hour="0", season="90", headlights="true", camera_mount="chassis",
-        cameras="dash", headlight_intensity="12",
+        local_hour="0",
+        season="90",
+        headlights="true",
+        camera_mount="chassis",
+        cameras="dash",
+        headlight_intensity="12",
     )
     assert (args.hour, args.season) == (0, 90)
     assert args.headlights and args.headlight_intensity == 12
     assert args.camera_mount == "chassis" and args.cameras == "dash"
 
 
-def test_manifest_and_defaults():
+def test_manifest_and_defaults() -> None:
+    """Match package metadata and both launch modes to CLI defaults."""
     manifest = ET.parse(ROOT / "package.xml")
     assert manifest.findtext("name") == "lunar_gazebo"
     assert manifest.findtext("version") == __version__
@@ -42,7 +50,10 @@ def test_manifest_and_defaults():
 
 
 @pytest.mark.parametrize("world_only", [True, False])
-def test_installed_launch_command(tmp_path, monkeypatch, world_only):
+def test_installed_launch_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, world_only: bool
+) -> None:
+    """Resolve the installed executable and allocate an output per launch."""
     prefix = tmp_path / "ROS overlay"
     executable = prefix / "lib/lunar_gazebo/lunar"
     values = {"out": "", "site": "pole"}
@@ -63,7 +74,8 @@ def test_installed_launch_command(tmp_path, monkeypatch, world_only):
     assert outputs[0] != outputs[1]
 
 
-def test_custom_robot_arguments(monkeypatch, tmp_path):
+def test_custom_robot_arguments(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Preserve relative paths, quoted xacro values and run settings."""
     monkeypatch.chdir(tmp_path)
     args = options(
         robot="my rover/robot.urdf.xacro",
@@ -91,7 +103,8 @@ def test_custom_robot_arguments(monkeypatch, tmp_path):
     )
 
 
-def test_invalid_arguments_and_failed_process():
+def test_invalid_arguments_and_failed_process() -> None:
+    """Report malformed launch arguments and unexpected process exits."""
     with pytest.raises(ValueError, match="headless"):
         options(headless="typo")
     with pytest.raises(ValueError, match="xacro_args"):

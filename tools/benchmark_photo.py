@@ -3,18 +3,20 @@
 import argparse
 import json
 import platform
+from importlib.metadata import version
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
+from typing import Any
 
-import moderngl
 import numpy as np
+from numpy.typing import NDArray
 
 from lunar_sim.gpu import GPUPhotometry
 from lunar_sim.photometry import MODELS, shade
 
 
-def _cpu():
+def _cpu() -> str:
     path = Path("/proc/cpuinfo")
     if path.exists():
         for row in path.read_text().splitlines():
@@ -23,7 +25,9 @@ def _cpu():
     return platform.processor() or platform.machine()
 
 
-def _scene(count, seed):
+def _scene(
+    count: int, seed: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Lit, visible samples as passed from the terrain intersection pass."""
     rng = np.random.default_rng(seed)
     altitude = np.radians(5.5)
@@ -44,13 +48,15 @@ def _scene(count, seed):
     return normals, sun, view, rng.uniform(0.7, 1.3, count)
 
 
-def benchmark(samples=65536, repeat=9, seed=42, require_hardware=True):
+def benchmark(
+    samples: int = 65536, repeat: int = 9, seed: int = 42, require_hardware: bool = True
+) -> dict[str, Any]:
     """Exclude compilation and allocation. Intentionally retain upload and readback."""
     if samples < 1 or repeat < 1:
         raise ValueError("Choose positive sample and repeat counts")
     normals, sun, view, albedo = _scene(samples, seed)
     with GPUPhotometry(require_hardware=require_hardware) as gl:
-        result = {
+        result: dict[str, Any] = {
             "processor": _cpu(),
             "renderer": gl.renderer,
             "vendor": gl.vendor,
@@ -58,7 +64,7 @@ def benchmark(samples=65536, repeat=9, seed=42, require_hardware=True):
             "software_renderer": gl.software,
             "python": platform.python_version(),
             "numpy": np.__version__,
-            "moderngl": moderngl.__version__,
+            "moderngl": version("moderngl"),
             "samples": samples,
             "seed": seed,
             "repeat": repeat,
@@ -67,13 +73,12 @@ def benchmark(samples=65536, repeat=9, seed=42, require_hardware=True):
         }
         for model in MODELS:
             args = (normals, sun, view, model)
-            options = {"relative_albedo": albedo}
             # Warm the driver and CPU paths, and compare the actual timed data.
-            cpu = shade(*args, **options)
-            output = gl.shade(*args, **options)
+            cpu = shade(*args, relative_albedo=albedo)
+            output = gl.shade(*args, relative_albedo=albedo)
             np.testing.assert_allclose(output, cpu, rtol=2e-4, atol=2e-5)
             error = np.abs(cpu - output)
-            timings = {"cpu": [], "gl": []}
+            timings: dict[str, list[float]] = {"cpu": [], "gl": []}
             stages = []
             for i in range(repeat):
                 funcs = [("cpu", shade), ("gl", gl.shade)]
@@ -81,12 +86,12 @@ def benchmark(samples=65536, repeat=9, seed=42, require_hardware=True):
                     funcs.reverse()
                 for key, func in funcs:
                     start = perf_counter_ns()
-                    func(*args, **options)
+                    func(*args, relative_albedo=albedo)
                     timings[key].append((perf_counter_ns() - start) * 1e-6)
             # Finish after each transfer or kernel here only. This synchronizes
             # driver work without contaminating the total wall-time measurement.
             for _ in range(repeat):
-                _, stage = gl.profile(*args, **options)
+                _, stage = gl.profile(*args, relative_albedo=albedo)
                 stages.append(stage)
             cpu_ms, gl_ms = median(timings["cpu"]), median(timings["gl"])
             result["models"][model] = {
@@ -100,7 +105,8 @@ def benchmark(samples=65536, repeat=9, seed=42, require_hardware=True):
     return result
 
 
-def main():
+def main() -> None:
+    """Print CPU and OpenGL timings and optionally save the JSON report."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=65536)
     parser.add_argument("--repeat", type=int, default=9)

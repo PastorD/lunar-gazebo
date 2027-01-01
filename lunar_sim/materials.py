@@ -1,21 +1,25 @@
 """Periodic, light-independent Gazebo PBR textures and a contrast diagnostic."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 
-def _unit(a):
+def _unit(a: np.ndarray) -> np.ndarray:
     return (a - a.mean()) / max(1e-12, a.std())
 
 
-def _noise(rng, size):
+def _noise(rng: np.random.Generator, size: int) -> Callable[[float], np.ndarray]:
     """Gaussian random fields on a torus, with scale specified at 512 texels."""
     uv = np.fft.fftfreq(size) * (size / 512)
     freq2 = uv[:, None] ** 2 + uv[None, : size // 2 + 1] ** 2
 
-    def band(sigma):
+    def band(sigma: float) -> np.ndarray:
+        """Generate one periodic band of Gaussian-filtered noise."""
         p = np.fft.rfft2(rng.standard_normal((size, size)))
         p *= np.exp(-2 * np.pi**2 * sigma**2 * freq2)
         return _unit(np.fft.irfft2(p, s=(size, size), axes=(0, 1)))
@@ -23,7 +27,7 @@ def _noise(rng, size):
     return band
 
 
-def _normal(h, slope):
+def _normal(h: np.ndarray, slope: float) -> np.ndarray:
     # PNG image rows point down. Tangent-space +V points up the texture.
     dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5
     dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5
@@ -32,12 +36,14 @@ def _normal(h, slope):
     return normals / np.linalg.norm(normals, axis=-1, keepdims=True)
 
 
-def _srgb(x):
+def _srgb(x: np.ndarray) -> np.ndarray:
     x = np.clip(x, 0.0, 1.0)
     return np.where(x < 0.0031308, 12.92 * x, 1.055 * x ** (1 / 2.4) - 0.055)
 
 
-def texture_arrays(material="regolith", seed=42, size=512):
+def texture_arrays(
+    material: str = "regolith", seed: int = 42, size: int = 512
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return linear RGB albedo, signed OpenGL tangent normals, and roughness."""
     if material not in ("regolith", "rock"):
         raise ValueError("material must be regolith or rock")
@@ -79,7 +85,7 @@ def texture_arrays(material="regolith", seed=42, size=512):
     return np.clip(albedo, 0.025, 0.32), normal, np.clip(roughness, 0.60, 0.995)
 
 
-def write_materials(output_dir, seed=42, size=512):
+def write_materials(output_dir: Path, seed: int = 42, size: int = 512) -> None:
     """Write six PNGs for Gazebo's metal/roughness workflow, metalness = 0."""
     directory = Path(output_dir)
     directory.mkdir(exist_ok=True, parents=True)
@@ -94,7 +100,7 @@ def write_materials(output_dir, seed=42, size=512):
             Image.fromarray(pixels).save(directory / f"{name}_{channel}.png")
 
 
-def contrast_check(seed=42, elevation=10.0):
+def contrast_check(seed: int = 42, elevation: float = 10.0) -> tuple[float, float]:
     """Display-space texture diagnostic only. This is not a camera model."""
     color, normal, _ = texture_arrays(seed=seed)
     e = np.deg2rad(elevation)

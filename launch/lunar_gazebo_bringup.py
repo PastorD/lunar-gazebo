@@ -1,9 +1,18 @@
 """ROS 2 launch entry points for the installed simulator."""
 
+from __future__ import annotations
+
 import os
 import shlex
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from launch.events.process import ProcessExited
+
+    from launch import LaunchContext, LaunchDescription
 
 COMMON = {
     "site": ("mouton", "Lunar polar site preset"),
@@ -42,7 +51,7 @@ PATHS = {"robot", "robot_config", "out", "cache"}
 OPTIONS = {"local_hour": "hour", "photometry": "model"}
 
 
-def arguments(values, *, world_only):
+def arguments(values: Mapping[str, str], *, world_only: bool) -> list[str]:
     """Produce literal argv entries. ROS launch and Xacro both use := separators."""
     args = ["run"]
     if world_only:
@@ -68,12 +77,13 @@ def arguments(values, *, world_only):
     return args
 
 
-def _check_exit(event, context):
+def _check_exit(event: ProcessExited, context: LaunchContext) -> None:
     if event.returncode and not context.is_shutdown:
         raise RuntimeError(f"Lunar simulation exited with status {event.returncode}")
 
 
-def command(prefix, values, *, world_only):
+def command(prefix: str | Path, values: Mapping[str, str], *, world_only: bool) -> list[str]:
+    """Resolve the installed simulator and reserve a fresh output directory by default."""
     executable = Path(prefix) / "lib/lunar_gazebo/lunar"
     if not os.access(executable, os.X_OK):
         raise RuntimeError(f"Missing Lunar Gazebo executable at {executable}")
@@ -84,7 +94,8 @@ def command(prefix, values, *, world_only):
     return [str(executable), *arguments(values, world_only=world_only)]
 
 
-def description(*, world_only):
+def description(*, world_only: bool) -> LaunchDescription:
+    """Declare the world or simulator arguments and launch the selected process."""
     from ament_index_python.packages import get_package_prefix
     from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
     from launch.substitutions import LaunchConfiguration
@@ -93,7 +104,8 @@ def description(*, world_only):
 
     options = COMMON | (WORLD if world_only else SIMULATION)
 
-    def start(context):
+    def start(context: LaunchContext) -> list[ExecuteProcess]:
+        """Resolve launch arguments and start the simulator process."""
         values = {name: LaunchConfiguration(name).perform(context) for name in options}
         return [
             ExecuteProcess(
