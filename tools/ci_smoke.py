@@ -82,6 +82,32 @@ def rocks():
     run(ROOT / "rocks", CACHE)
 
 
+def night():
+    """Compare native RGB and photometric exposures with the Sun below the ridge."""
+    for enabled in (False, True):
+        d = ROOT / ("night-on" if enabled else "night-off")
+        command = argv(
+            d, "--record", "--site", "mouton", "--hour", "0", "--season", "90",
+            "--yaw", "68", "--seed", "43", "--width", "320", "--cameras", "left",
+            "--until", "0.72",
+        )
+        if enabled:
+            command.append("--headlights")
+        subprocess.run(command, check=True, timeout=300)
+        scene = json.loads((d / "scene.json").read_text())
+        assert scene["sun_disc_fraction"] == 0 and scene["sun"]["elevation_deg"] < 0
+        result = json.loads((d / "run.json").read_text())
+        assert result["images"]["stereo_left"]["width"] == 320 and result["valid"] > 30000
+        assert result["photometric_pairs"] > 0
+        rgb = np.asarray(Image.open(d / "stereo_left_ogre.png").convert("RGB"))
+        reflectance = np.load(d / "stereo_left_if.npy")
+        assert np.isfinite(reflectance).all()
+        if enabled:
+            assert rgb.std() > 3 and reflectance.std() > 1e-4, (rgb.std(), reflectance.std())
+        else:
+            assert not rgb.any() and not reflectance.any()
+
+
 def sensors():
     d = ROOT / "sensors"
     subprocess.run(
@@ -199,7 +225,10 @@ def ros():
 
 
 if __name__ == "__main__":
-    jobs = {"dem": data, "drive": drive, "rocks": rocks, "sensors": sensors, "benchmark": benchmark, "ros": ros}
+    jobs = {
+        "dem": data, "drive": drive, "rocks": rocks, "sensors": sensors,
+        "night": night, "benchmark": benchmark, "ros": ros,
+    }
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("jobs", nargs="+", choices=jobs)
     for job in p.parse_args().jobs:

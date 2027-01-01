@@ -159,6 +159,44 @@ The rover exposes seven scalar controls. One command drives all six wheels, four
 
 The [official Gazebo compatibility table](https://gazebosim.org/docs/jetty/ros_installation/) pairs Jazzy with Harmonic and Lyrical with Jetty. The lightweight relay uses the native Jetty Python bindings directly on Noble. Run only one command bridge at a time to avoid competing targets.
 
+### Rover lighting
+
+After building and sourcing the overlay from this checkout, start a [lunar midnight run](validation.md#front-cameras-at-lunar-midnight) with the reference rover.
+
+```bash
+ros2 launch lunar_gazebo simulation.launch.py site:=mouton seed:=43 yaw:=68 \
+  quality:=fast local_hour:=0 season:=90 camera_mount:=chassis cameras:=stereo \
+  headlights:=true headlight_intensity:=15 headless:=true record:=true \
+  until:=2 out:="$PWD/output/night"
+```
+
+`headlights` is a startup switch, off by default. Omit `until` for a continuous drive and set `headless:=false` for the GUI. Select `cameras:=all` to include the closer looking dash pair. The left native and Hapke preview images are saved as `stereo_left_ogre.png` and `stereo_left_live.png`.
+
+For **your own URDF or Xacro**, attach each Gazebo spotlight to the actual chassis link. This example uses a forward-left-up `base_link`. Set the position in metres just in front of the housing. Duplicate it with a unique name and negative Y for the right side.
+
+```xml
+<gazebo reference="base_link">
+  <light name="headlight_left" type="spot">
+    <pose>0.90 0.46 0.33 0 0 0</pose>
+    <direction>0.961262 0 -0.275637</direction>
+    <cast_shadows>true</cast_shadows>
+    <diffuse>1 1 1 1</diffuse>
+    <specular>1 1 1 1</specular>
+    <intensity>15</intensity>
+    <attenuation>
+      <range>24</range><constant>1</constant>
+      <linear>0.09</linear><quadratic>0.64</quadratic>
+    </attenuation>
+    <spot>
+      <inner_angle>0.488692</inner_angle><outer_angle>1.326450</outer_angle>
+      <falloff>1.5</falloff>
+    </spot>
+  </light>
+</gazebo>
+```
+
+Check the result with `gz sdf -p rover.urdf`. The two lights should appear under the chassis link. Custom URDF lights illuminate native Gazebo cameras and the viewport. The separate photometry pass currently models only the [reference rover lights](photometry.md#rover-spotlights). Leave the reference rover options at their defaults when using `robot:=...`.
+
 ## 1. Start the simulation
 
 Open three terminals and source the [installed ROS workspace](#build-a-native-overlay) in each. Keep the simulator and bridge on the same Gazebo partition, and the bridge and ROS clients on the same ROS domain. Leave `GZ_PARTITION` and `ROS_DOMAIN_ID` unset for a single local installation with default networking.
@@ -219,7 +257,7 @@ The requested wheel velocity is in **rad/s**. Multiply by 0.26 m for the ideal r
 
 ### Look down and pan left
 
-The camera pairs and lidar move together. Positive pitch points down around +Y. Positive yaw rotates left around +Z. Position targets are in radians. A pitch of 0.20 rad adds about 11.5° of downward tilt to the lidar's fixed 22.5° mount in the forward direction.
+By default the mast moves the OS1 alone. Set `camera_mount:=mast` to pan and tilt the cameras with it. Headlights stay on the chassis in both cases. Positive pitch points down around +Y. Positive yaw rotates left around +Z. Position targets are in radians. A pitch of 0.20 rad adds about 11.5° of downward tilt to the lidar's fixed 22.5° mount in the forward direction.
 
 ```bash
 ros2 topic pub --once /rover/head_pitch_joint/position std_msgs/msg/Float64 '{data: 0.20}'

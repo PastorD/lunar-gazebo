@@ -31,7 +31,7 @@ The [camera and lidar checks](validation.md#sensors-at-mons-mouton) and [wheelâ€
 
 ```bash
 uv run --locked lunar snapshot --site mouton --quality fine --width 896 \
-  --cameras left --pitch 10 --aa 2 --disc-samples 5 --out output/mouton
+  --cameras left --camera-mount mast --pitch 10 --aa 2 --disc-samples 5 --out output/mouton
 uv run --locked lunar snapshot --location -89.4632 -137.49 --radius-km 150 \
   --quality standard --width 640 --cameras left --out output/ridge
 ```

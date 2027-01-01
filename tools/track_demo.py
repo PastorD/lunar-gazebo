@@ -80,10 +80,9 @@ def inspection_world(scene):
 
 def photo(scene, label):
     pose = transform((0, 0, HEIGHT), ROTATION)
-    head = pose @ np.linalg.inv(scene.rover.sensor_in_head(CAM))
     ray = RaySensors(scene)
     try:
-        frames, distance = ray.camera(CAM, head)
+        frames, distance = ray.camera(CAM, world_pose=pose)
         image = display(frames["hapke"])
         Image.fromarray(image).save(scene.cfg.out / f"hapke-{label}.png")
         return image, distance

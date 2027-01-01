@@ -110,6 +110,21 @@ These functions evaluate direct single-band radiance. Terrain shadowing, surface
 
 Use `parameters=HapkeParameters(...)` or `parameters=ShkuratovParameters(...)` on either Python entry point to change material parameters. None of the presets is a site-specific fit to polar ice, fresh ejecta or exposed rock.
 
+## Rover spotlights
+
+Use `--headlights` with the reference rover for [night driving](validation.md#front-cameras-at-lunar-midnight). The [shared light definition](../lunar_sim/lights.py) places a source at each front corner, 0.90 m forward, 0.46 m left and right, and 0.33 m above the chassis origin. Both aim 16° down. Gazebo receives two shadow-casting spotlights attached to the body. The separate ray tracer transforms the same lights with the chassis pose at each exposure.
+
+For each visible surface hit, the ray tracer tests the segment to each emitter against terrain and rocks. Objects beyond the source cannot block it. For distance `d` in metres, beam angle `θ` off axis and relative intensity `P`, the contribution is the selected surface law evaluated **toward that lamp**, multiplied by
+
+```text
+u = clamp((cos θ − cos 38°) / (cos 14° − cos 38°), 0, 1)
+weight = (P / 5) × u^1.5 / (1 + 0.09 d + 0.64 d²)
+```
+
+Set the weight to zero for blocked paths and at 24 m or farther. The two lamp contributions add to direct sunlight before display mapping. Solar disk samples affect only sunlight. The CPU and OpenGL paths use the same per-hit directions and weights. With solar illumination below the local horizon, this model has no diffuse skylight or Earthshine.
+
+`--headlight-intensity` defaults to 15 per lamp. The reference solar intensity is 5. These are relative simulator settings. The stored float image with lamps enabled includes artificial illumination normalized to the solar reference. It cannot be interpreted as a solar-only reflectance measurement or used to infer lamp lumens. The native PBR and photometric images have different brightness responses.
+
 ## Rendering the selected model
 
 In `uv run --locked lunar run`, native Gazebo cameras produce RGB views of the complete scene using the generated PBR maps. Their directional light intensity is scaled by the solar disk fraction above the **initial** DEM horizon. It stays fixed as the rover moves. Nearby objects cast shadows. Regional rings do not cast OGRE shadows. Use this path for scene interaction and a low-cost preview.

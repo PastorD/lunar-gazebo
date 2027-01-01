@@ -160,10 +160,10 @@
     <text x="450" y="122"><tspan class="default">GUI</tspan>  or  <tspan class="code">--headless</tspan></text>
     <text class="flag" x="704" y="122">--cameras</text>
     <use xlink:href="#dot" x="834" y="114"/>
-    <text x="852" y="122"><tspan class="default">stereo</tspan>  ·  left  ·  all</text>
+    <text x="852" y="122"><tspan class="default">stereo</tspan> · left · dash · all</text>
     <use xlink:href="#dot" x="432" y="154"/>
-    <text class="default" x="450" y="162">OGRE 2 PBR cameras + OS1 lidar</text>
-    <text class="hint" x="450" y="193"><tspan class="code">--physics-only</tspan> disables the sensors.</text>
+    <text x="450" y="162">OGRE 2 cameras on <tspan class="default">chassis</tspan> or mast  ·  OS1 on mast</text>
+    <text class="hint" x="450" y="193"><tspan class="code">--physics-only</tspan> disables sensors  ·  Headlights <tspan class="default">off</tspan> / on</text>
   </g>
 
   <path class="wire" d="M302 716V766"/>

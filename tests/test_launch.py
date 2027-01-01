@@ -21,6 +21,16 @@ def options(world_only=False, **overrides):
     return cli.parser().parse_args(bringup["arguments"](values, world_only=world_only))
 
 
+def test_night_launch():
+    args = options(
+        local_hour="0", season="90", headlights="true", camera_mount="chassis",
+        cameras="dash", headlight_intensity="12",
+    )
+    assert (args.hour, args.season) == (0, 90)
+    assert args.headlights and args.headlight_intensity == 12
+    assert args.camera_mount == "chassis" and args.cameras == "dash"
+
+
 def test_manifest_and_defaults():
     manifest = ET.parse(ROOT / "package.xml")
     assert manifest.findtext("name") == "lunar_gazebo"

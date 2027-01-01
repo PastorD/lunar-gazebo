@@ -247,7 +247,7 @@ class Bridge:
                 stamp=header.stamp.sec + header.stamp.nsec * 1e-9,
             )
 
-    def render(self, ray, header, head, rocks, samples):
+    def render(self, ray, header, base, head, rocks, samples):
         # All sensors in an exposure use the same poses and terrain revision.
         with self.span("photo.rocks"):
             ray.update_rocks(rocks)
@@ -261,7 +261,7 @@ class Bridge:
                 if camera:
                     frames, _ = ray.camera(name, world_pose=head[name], disc_samples=samples)
                 else:
-                    frames, _ = ray.camera(name, head, disc_samples=samples)
+                    frames, _ = ray.camera(name, head, base=base, disc_samples=samples)
             value = frames[self.scene.cfg.model]
             with self.span("photo.publish"):
                 gray = display(value)
@@ -389,7 +389,7 @@ class Bridge:
                     with self.span("photo.scene"):
                         self.ray = RaySensors(self.scene, timing=self.timing)
                 # Back pressure drops obsolete poses instead of queuing unbounded images.
-                rendering = pool.submit(self.render, self.ray, header, head, rocks, samples)
+                rendering = pool.submit(self.render, self.ray, header, base, head, rocks, samples)
                 last_render = t
             if until and t >= until:
                 # The last exposure can be expensive. Stop motion before draining the worker.

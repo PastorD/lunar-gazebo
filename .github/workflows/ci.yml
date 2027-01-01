@@ -144,6 +144,8 @@ jobs:
           /usr/bin/python3 check_install.py --cache "$LUNAR_DEM_CACHE" --out "$project/output/ci"
       - name: Compare all contact modes on the same 18 s rolling terrain traverse
         run: uv run --locked python -m tools.ci_smoke drive
+      - name: Compare native and Hapke camera frames at midnight with headlights off and on
+        run: uv run --locked python -m tools.ci_smoke night
       - name: Test four native cameras, compute images and OS1 recast
         run: uv run --locked python -m tools.ci_smoke sensors
       - name: Drive from ROS 2 Jazzy and verify displacement in Gazebo
@@ -164,6 +166,7 @@ jobs:
             output/ci/*/rocker.csv
             output/ci/sensors/*_live.png
             output/ci/sensors/*_ogre.png
+            output/ci/night-*/stereo_left_*.png
             output/ci/xacro/*.png
             output/ci/tracks/*-before.png
             output/ci/tracks/*-after.png

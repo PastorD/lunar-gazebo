@@ -50,6 +50,9 @@ class Campaign:
     width: int = 224
     lidar_columns: int = 1024
     photometry: str = "hapke"
+    camera_mount: str = Config.camera_mount
+    headlights: bool = False
+    headlight_intensity: float = Config.headlight_intensity
     rock_shadows: str = Config.rock_shadows
 
     def __post_init__(self):
@@ -105,6 +108,9 @@ def _scene(cfg, out, cache):
             season=cfg.season_deg,
             seed=cfg.terrain_seed,
             model=cfg.photometry,
+            camera_mount=cfg.camera_mount,
+            headlights=cfg.headlights,
+            headlight_intensity=cfg.headlight_intensity,
             rock_shadows=cfg.rock_shadows,
             clear_radius=0,
             quality="fast",
@@ -254,7 +260,7 @@ class Survey:
                     self.move(*xy)
                     head = pose @ scene.rover.frames["head_pitch_link"]
                     if image:
-                        channels, _ = self.ray.camera("stereo_left", head)
+                        channels, _ = self.ray.camera("stereo_left", head, base=pose)
                         gray = display(channels[cfg.photometry])
                         writer.camera(t, gray)
                         variation = gray.std()
@@ -373,6 +379,9 @@ def main():
         parser.add_argument("--" + option.replace("_", "-"), type=type(getattr(Campaign, option)))
     parser.add_argument("--area-m", type=float, nargs=4, metavar=("WEST", "SOUTH", "EAST", "NORTH"))
     parser.add_argument("--site", choices=SITES)
+    parser.add_argument("--camera-mount", choices=("chassis", "mast"))
+    parser.add_argument("--headlights", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--headlight-intensity", type=float)
     parser.add_argument("--rock-shadows", choices=ROCK_SHADOWS)
     args = parser.parse_args()
     settings = tomllib.loads(args.config.read_text()) if args.config else {}

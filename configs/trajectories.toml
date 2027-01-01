@@ -24,4 +24,7 @@ lidar_hz = 1
 width = 224
 lidar_columns = 1024
 photometry = "hapke"
+camera_mount = "chassis"
+headlights = false
+headlight_intensity = 15.0
 rock_shadows = "facet"  # Use "ground" to require sunlit terrain beneath each rock sample.

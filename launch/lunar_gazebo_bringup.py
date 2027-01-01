@@ -26,6 +26,10 @@ SIMULATION = {
     "xacro_args": ("", "Space-separated Xacro parameters, e.g. prefix=left use_imu=true"),
     "spawn_height": ("", "Robot origin height above the ground in metres"),
     "yaw": ("0", "Initial yaw in degrees counterclockwise from east"),
+    "cameras": ("stereo", "Reference rover camera set (left, stereo, dash, all)"),
+    "camera_mount": ("chassis", "Reference cameras on the front chassis or mast"),
+    "headlights": ("false", "Enable the two front chassis spotlights"),
+    "headlight_intensity": ("15", "Relative power of each spotlight when enabled"),
     "soil": ("rigid", "Wheel contact (rigid, bekker-wong or scm)"),
     "photometry": ("hapke", "Photometric camera model"),
     "backend": ("cpu", "Photometry backend (cpu, gpu or gl)"),
@@ -33,7 +37,7 @@ SIMULATION = {
     "record": ("false", "Save the last native and photometric samples"),
 }
 WORLD = {"follow": ("", "Track this externally spawned model for terrain streaming")}
-FLAGS = {"headless", "physics_only", "regional_only", "record"}
+FLAGS = {"headless", "physics_only", "regional_only", "record", "headlights"}
 PATHS = {"robot", "robot_config", "out", "cache"}
 OPTIONS = {"local_hour": "hour", "photometry": "model"}
 

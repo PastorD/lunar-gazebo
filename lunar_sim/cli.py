@@ -76,7 +76,16 @@ def add_world_options(p):
     )
     p.add_argument("--width", type=int, default=640, help="camera width in pixels (16:9)")
     p.add_argument(
-        "--cameras", choices=["left", "stereo", "all"], default="stereo", help="camera set"
+        "--cameras", choices=["left", "stereo", "dash", "all"], default="stereo", help="camera set"
+    )
+    p.add_argument(
+        "--camera-mount", choices=("chassis", "mast"), default=Config.camera_mount,
+        help="built-in camera location (front deck or movable mast)",
+    )
+    p.add_argument("--headlights", action="store_true", help="enable two chassis spotlights")
+    p.add_argument(
+        "--headlight-intensity", type=float, default=Config.headlight_intensity,
+        help="relative power per spotlight when enabled",
     )
 
 
@@ -147,7 +156,12 @@ def world_config(a, *, sensors, live):
         disc_samples=a.disc_samples,
         yaw=a.yaw,
         clear_radius=a.clear_radius,
-        cameras=CAMERAS[: {"left": 1, "stereo": 2, "all": 4}[a.cameras]],
+        cameras={
+            "left": CAMERAS[:1], "stereo": CAMERAS[:2], "dash": CAMERAS[2:], "all": CAMERAS,
+        }[a.cameras],
+        camera_mount=a.camera_mount,
+        headlights=a.headlights,
+        headlight_intensity=a.headlight_intensity,
         sensors=sensors,
         fine=not a.regional_only,
         stream_rocks=live,

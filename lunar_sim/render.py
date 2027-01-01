@@ -8,9 +8,11 @@ from embreex.mesh_construction import TriangleMesh
 from embreex.rtcore_scene import EmbreeScene
 from PIL import Image
 
+from .lights import beam, world_lamps
 from .materials import _srgb, texture_arrays
 from .photometry import shade
 from .rover import transform
+from .sun import SOLAR_RADIUS_DEG
 from .terrain import merge_rocks, placed_mesh
 
 
@@ -90,13 +92,21 @@ def _query(scene, origins, directions):
     )
 
 
-def _blocked(scene, origins, light):
-    """Any blocker suffices. Embree returns -1 for an unobstructed ray."""
-    directions = np.broadcast_to(light, origins.shape)
+def _blocked(scene, origins, source, *, finite=False):
+    """Trace to a lamp position or along a solar direction."""
+    if finite:
+        # With unnormalized directions the emitter is at t=1 for every ray.
+        # Stop just short of it so geometry behind the lamp casts no shadow.
+        directions = source - origins
+        limits = np.full(len(origins), np.nextafter(np.float32(1), np.float32(0)), dtype="f")
+    else:
+        directions = np.broadcast_to(source, origins.shape)
+        limits = None
     return (
         scene.run(
             np.ascontiguousarray(origins, dtype="f"),
             np.ascontiguousarray(directions, dtype="f"),
+            dists=limits,
             query="OCCLUDED",
         )
         >= 0
@@ -221,10 +231,14 @@ class RaySensors:
             ids.append(len(self.geometry))
             self.geometry.append((kind, mesh, primitive))
 
-    def pose(self, name, head=None):
+    def pose(self, name, head=None, *, base=None):
+        if base is None:
+            base = self.default_base
+        if self.rover.sensor_parent(name) == "base_link":
+            return base @ self.rover.sensor_offset(name)
         if head is None:
             head = (
-                self.default_base
+                base
                 @ self.rover.frames["head_pitch_link"]
                 @ transform([0, 0, 0], [0, np.radians(self.scene.cfg.pitch), 0])
             )
@@ -268,7 +282,18 @@ class RaySensors:
             _, starts[use] = _shadow_origins(mesh, tri, np.c_[1 - u - v, u, v], normals[use])
         return indices[valid], starts, normals
 
-    def _samples(self, origin, rays, width, models, disc_samples):
+    def _visible(self, front, terrain_starts, offsets, source, *, finite=False):
+        """Return the indices with a clear path to this light source."""
+        lit = np.flatnonzero(front)
+        if lit.size:
+            lit = lit[~_blocked(self.ground, terrain_starts[lit], source, finite=finite)]
+        if self.fixed_ids and lit.size:
+            lit = lit[~_blocked(self.fixed, offsets[lit], source, finite=finite)]
+        if self.moving is not None and lit.size:
+            lit = lit[~_blocked(self.moving, offsets[lit], source, finite=finite)]
+        return lit
+
+    def _samples(self, origin, rays, width, models, disc_samples, lamps=()):
         evaluate = self._shader()
         if self.timing:
             start = perf_counter()
@@ -282,6 +307,7 @@ class RaySensors:
         albedo = np.ones(len(face))
         offsets = np.empty_like(normals)
         terrain_starts = np.empty_like(normals)
+        points = np.empty_like(normals) if lamps else None
         rocks = np.zeros(len(face), dtype=bool)
         ids = hit["geomID"][good]
         # Group by mesh. Compute barycentric UVs in the source triangle, including seam splits.
@@ -295,6 +321,8 @@ class RaySensors:
             u, v = hit["u"][good][use], hit["v"][good][use]
             weights = np.c_[1 - u - v, u, v]
             point, lifted = _shadow_origins(m, tri, weights, face[use])
+            if lamps:
+                points[use] = point
             offsets[use] = lifted
             terrain_starts[use] = point if kind == "rock" else lifted
             if kind == "rock":
@@ -326,12 +354,17 @@ class RaySensors:
         # One center ray or a uniform-area, deterministic golden-angle solar disk.
         # Terrain shadows are resolved independently at every surface intersection.
         radiance = {m: np.zeros(len(face)) for m in models}
+        # Beyond the finite DEM edge there is no geometry to stop a ray.
+        # A peak can still see the Sun below horizontal if its horizon dips.
+        radius = np.radians(SOLAR_RADIUS_DEG)
+        night = self.sun[2] <= -np.sin(radius) and not getattr(self.scene, "visibility", 0)
+        samples = 0 if night else disc_samples
         footprints = None
-        if getattr(self.scene.cfg, "rock_shadows", "facet") == "ground" and rocks.any():
+        if samples and getattr(self.scene.cfg, "rock_shadows", "facet") == "ground" and rocks.any():
             footprints = self._footprints(np.flatnonzero(rocks), terrain_starts[rocks])
         b = unit(np.cross(self.sun, [0.0, 0.0, 1.0]))
-        for i in range(disc_samples):
-            r = 0.0 if disc_samples == 1 else np.radians(0.2666) * np.sqrt((i + 0.5) / disc_samples)
+        for i in range(samples):
+            r = 0.0 if disc_samples == 1 else radius * np.sqrt((i + 0.5) / disc_samples)
             a = i * 2.399963229728653
             light = unit(self.sun + r * (b * np.cos(a) + np.cross(b, self.sun) * np.sin(a)))
             front = (face @ light) > 0
@@ -343,35 +376,47 @@ class RaySensors:
                 if exposed.any():
                     exposed[exposed] = ~_blocked(self.ground, ground[exposed], light)
                 front[indices] &= exposed
-            if np.any(front):
-                lit = np.flatnonzero(front)
-                lit = lit[~_blocked(self.ground, terrain_starts[lit], light)]
-                if self.fixed_ids and lit.size:
-                    lit = lit[~_blocked(self.fixed, offsets[lit], light)]
-                if self.moving is not None and lit.size:
-                    lit = lit[~_blocked(self.moving, offsets[lit], light)]
-                if self.timing:
-                    start = self.timing.lap("photo.shadows", start)
-                if lit.size:
-                    view = -rays[good][lit]
-                    for model in models:
-                        radiance[model][lit] += (
-                            evaluate(normals[lit], light, view, model, relative_albedo=albedo[lit])
-                            / disc_samples
-                        )
-                    if self.timing:
-                        start = self.timing.lap("photo.shading", start)
-            elif self.timing:
+            lit = self._visible(front, terrain_starts, offsets, light)
+            if self.timing:
                 start = self.timing.lap("photo.shadows", start)
+            if lit.size:
+                view = -rays[good][lit]
+                for model in models:
+                    radiance[model][lit] += (
+                        evaluate(normals[lit], light, view, model, relative_albedo=albedo[lit])
+                        / disc_samples
+                    )
+                if self.timing:
+                    start = self.timing.lap("photo.shading", start)
+        # Lamps add incident irradiance in units of direct solar irradiance.
+        # Each hit has its own phase and incidence angles even for a single lamp.
+        for position, axis, intensity in lamps:
+            delta = position - points
+            lengths = np.linalg.norm(delta, axis=1)
+            light = delta / np.maximum(lengths[:, None], 1e-20)
+            power = beam(lengths, -(light @ axis), intensity)
+            front = (power > 0) & (np.einsum("ij,ij->i", face, light) > 0)
+            lit = self._visible(front, terrain_starts, offsets, position, finite=True)
+            if self.timing:
+                start = self.timing.lap("photo.shadows", start)
+            if lit.size:
+                view = -rays[good][lit]
+                for model in models:
+                    radiance[model][lit] += power[lit] * evaluate(
+                        normals[lit], light[lit], view, model, relative_albedo=albedo[lit]
+                    )
+                if self.timing:
+                    start = self.timing.lap("photo.shading", start)
         return good, distance, radiance
 
-    def camera(self, name, head=None, *, world_pose=None, models=None, disc_samples=None):
+    def camera(self, name, head=None, *, base=None, world_pose=None, models=None, disc_samples=None):
         if disc_samples is None:
             disc_samples = self.scene.cfg.disc_samples
         if disc_samples < 1:
             raise ValueError("provide at least one disk sample")
         cfg = self.scene.cfg
         models = models or (cfg.model,)
+        lamps = ()
         if self.rover is None:
             camera = self.scene.cameras[name]
             if world_pose is None:
@@ -379,7 +424,9 @@ class RaySensors:
             pose = world_pose
             width, height, fov = camera.width, camera.height, camera.fov
         else:
-            pose = self.pose(name, head)
+            pose = self.pose(name, head, base=base) if world_pose is None else world_pose
+            if cfg.headlights:
+                lamps = world_lamps(self.default_base if base is None else base, cfg.headlight_intensity)
             fov = float(self.rover.sensors[name].findtext("camera/horizontal_fov"))
             width, height = cfg.width, None
         grid = camera_rays(width, fov, height=height)
@@ -402,7 +449,7 @@ class RaySensors:
             )
             for a in range(0, len(rays), 131072):
                 sl = slice(a, a + 131072)
-                valid, d, values = self._samples(pose[:3, 3], rays[sl], width, models, disc_samples)
+                valid, d, values = self._samples(pose[:3, 3], rays[sl], width, models, disc_samples, lamps)
                 if center:
                     ranges[sl] = d
                 for m in models:

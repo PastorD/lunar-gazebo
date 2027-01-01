@@ -38,6 +38,7 @@ def render(site, cache, target):
             lon=lon,
             hour=hour,
             yaw=yaw,
+            camera_mount="mast",
             pitch=pitch,
             seed=seed,
             cameras=("stereo_left",),

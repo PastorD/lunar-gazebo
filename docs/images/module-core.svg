@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="1200" height="848" viewBox="0 0 1200 848" role="img" aria-labelledby="title description">
+     width="1200" height="892" viewBox="0 0 1200 892" role="img" aria-labelledby="title description">
   <title id="title">Lunar Gazebo · Gazebo core</title>
   <desc id="description">Jetty loads the world and rover. Wheel and steering commands act through Gazebo Transport. Each physics step updates the rover pose. Native cameras and lidar run in Gazebo. A separate worker traces the rolling terrain and rocks.</desc>
   <defs>
@@ -143,6 +143,9 @@
   <text x="33" y="823" class="code" text-anchor="start">--cameras</text>
   <circle cx="188" cy="816" r="5.3" fill="#ffca80" stroke="none" stroke-width="1.5"/>
   <text x="203" y="823" class="body default" text-anchor="start">stereo</text>
-  <text x="296" y="823" class="hint" text-anchor="start">left  ·  all</text>
+  <text x="296" y="823" class="hint" text-anchor="start">left  ·  dash  ·  all</text>
   <text x="1165" y="823" class="code" text-anchor="end">--physics-only disables cameras and lidar</text>
+  <text x="33" y="865" class="code">--camera-mount</text>
+  <text x="260" y="865" class="body"><tspan class="default">chassis</tspan>  ·  mast</text>
+  <text x="1165" y="865" class="hint" text-anchor="end"><tspan class="code">--headlights</tspan>  ·  <tspan class="default">off</tspan> by default  ·  two chassis spotlights</text>
 </svg>

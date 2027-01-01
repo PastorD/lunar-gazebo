@@ -18,7 +18,7 @@ Run the rover in reverse so its forward cameras look back along the tracks. Afte
 
 ```bash
 uv run --locked lunar run --site mouton --quality fast --soil scm \
-  --speed -0.85 --pitch 28 --cameras left --rock-shadows ground --headless --record \
+  --speed -0.85 --camera-mount mast --pitch 28 --cameras left --rock-shadows ground --headless --record \
   --until 8 --out output/rover-reverse
 ```
 

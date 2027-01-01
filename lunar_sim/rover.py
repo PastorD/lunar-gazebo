@@ -7,6 +7,8 @@ from math import atan2, hypot, pi, radians
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from . import lights
+
 CAMERAS = ("stereo_left", "stereo_right", "dashcam_left", "dashcam_right")
 Z = (0, 0, 0)
 ROLL = (pi / 2, 0, 0)
@@ -61,7 +63,10 @@ def strut(link, a, b):
 
 
 class Rover:
-    def __init__(self):
+    def __init__(self, camera_mount="chassis"):
+        if camera_mount not in ("chassis", "mast"):
+            raise ValueError("Choose chassis or mast for camera_mount")
+        self.camera_mount = camera_mount
         self.description = ET.Element("robot", name="rover")
         for name, rgba in COLORS.items():
             ET.SubElement(
@@ -69,6 +74,7 @@ class Rover:
             )
         self.frames = {"base_link": np.eye(4)}
         self.sensors = {}
+        self._sensor_parents = {}
         self.wheels = {}
         self.profile = {
             "frame": "os1_lidar_frame",
@@ -90,7 +96,13 @@ class Rover:
                 solid(body, "foil", (x, sign * 0.57, 0.04), (0.032, 0.025, 0.135))
             solid(body, "marker", (0.823, sign * 0.43, 0.02), (0.02, 0.065, 0.30))
             self.suspension(sign, side)
-        self.instrumentation()
+        for _, xyz in lights.MOUNTS:
+            axis = transform(Z, (0, lights.PITCH, 0))[:3, 0]
+            angle = (0, pi / 2 + lights.PITCH, 0)
+            solid(body, "frame", (0.808, xyz[1], 0.30), (0.096, 0.12, 0.078))
+            solid(body, "graphite", xyz - 0.06 * axis, (0.056, 0.09), angle)
+            solid(body, "glass", xyz - 0.012 * axis, (0.046, 0.005), angle)
+        self.instrumentation(body)
 
     def link(self, name, mass, dims, com=Z):
         """Use a box mass proxy or a solid cylinder about the wheel's +Y axle."""
@@ -178,7 +190,7 @@ class Rover:
             for key in ("mu1", "mu2"):
                 tag(params, key, 1.0)
 
-    def instrumentation(self):
+    def instrumentation(self, body):
         mast = self.link("mast_yaw_link", 20, (0.10, 0.10, 0.9), (0, 0, 0.45))
         self.joint("base_link", "mast_yaw_link", (0.56, 0, 0.275), axis=(0, 0, 1), limit=pi)
         solid(mast, "graphite", (0, 0, 0.045), (0.145, 0.115))
@@ -197,13 +209,29 @@ class Rover:
             )
         for z0, z1 in ((-0.17, SILL_Z), (LINTEL_Z, 0.17)):
             solid(head, "ivory", (0.0975, 0, (z0 + z1) / 2), (0.135, 0.20, z1 - z0))
+        if self.camera_mount == "chassis":
+            # Two pods sit on the deck (z = 0.261), behind its front lip (x = 0.86).
+            for side in (-1, 1):
+                solid(body, "frame", (0.808, side * 0.173, 0.355), (0.10, 0.15, 0.188))
         for name in CAMERAS:
             stereo = name.startswith("stereo")
             y = (0.20 if stereo else 0.145) * (1 if name.endswith("left") else -1)
-            z = 0.10 if stereo else -0.065
-            solid(head, "graphite", (0.175, y, z), (0.041, 0.032), PITCH)
-            solid(head, "glass", (0.193, y, z), (0.030, 0.005), PITCH)
-            sensor = self.sensor(name, "camera", (0.2, y, z), Z, name + "_optical_frame")
+            if self.camera_mount == "chassis":
+                parent = "base_link"
+                xyz = (0.896, y, 0.400 if stereo else 0.322)
+                tilt = radians(12 if stereo else 24)
+                # Set each barrel and glass face back along its own viewing axis.
+                forward = transform(Z, (0, tilt, 0))[:3, 0]
+                barrel = (0, pi / 2 + tilt, 0)
+                solid(body, "graphite", xyz - 0.035 * forward, (0.036, 0.052), barrel)
+                solid(body, "glass", xyz - 0.0065 * forward, (0.028, 0.005), barrel)
+            else:
+                parent = "head_pitch_link"
+                z = 0.10 if stereo else -0.065
+                xyz, tilt = (0.2, y, z), 0
+                solid(head, "graphite", (0.175, y, z), (0.041, 0.032), PITCH)
+                solid(head, "glass", (0.193, y, z), (0.030, 0.005), PITCH)
+            sensor = self.sensor(name, "camera", xyz, (0, tilt, 0), name + "_optical_frame", parent)
             camera = ET.SubElement(sensor, "camera")
             tag(camera, "horizontal_fov", radians(70))
             tag(camera, "camera_info_topic", "/rover/" + name + "/camera_info")
@@ -240,7 +268,7 @@ class Rover:
         tag(bounds, "max", p["max_range_m"])
         tag(bounds, "resolution", 0.001)
 
-    def sensor(self, name, kind, xyz, rpy, frame):
+    def sensor(self, name, kind, xyz, rpy, frame, parent="head_pitch_link"):
         sensor = ET.Element("sensor", name=name, type=kind)
         tag(sensor, "pose", vec(xyz + rpy))
         tag(sensor, "topic", "/rover/" + ("os1" if name == "os1_rev8" else name))
@@ -250,14 +278,18 @@ class Rover:
         tag(sensor, "frame_id", frame)
         # ROS optical frames point +Z forward and +Y down. Gazebo camera poses
         # and the geometric lidar use forward-left-up sensor coordinates.
-        frame_rpy = (-pi / 2, 0, -pi / 2) if kind == "camera" else rpy
+        frame_rpy = rpy
+        if kind == "camera":
+            optical = Rotation.from_euler("xyz", (-pi / 2, 0, -pi / 2))
+            frame_rpy = (Rotation.from_euler("xyz", rpy) * optical).as_euler("xyz")
         ET.SubElement(self.description, "link", name=frame)
         fixed = ET.SubElement(self.description, "joint", name=frame + "_joint", type="fixed")
-        ET.SubElement(fixed, "parent", link="head_pitch_link")
+        ET.SubElement(fixed, "parent", link=parent)
         ET.SubElement(fixed, "child", link=frame)
         ET.SubElement(fixed, "origin", xyz=vec(xyz), rpy=vec(frame_rpy))
-        self.frames[frame] = self.frames["head_pitch_link"] @ transform(xyz, frame_rpy)
+        self.frames[frame] = self.frames[parent] @ transform(xyz, frame_rpy)
         self.sensors[name] = sensor
+        self._sensor_parents[name] = parent
         return sensor
 
     def aperture(self):
@@ -282,13 +314,24 @@ class Rover:
             & (origin[2] * x + gap * z < LINTEL_Z * x)
         )
 
-    def sensor_in_head(self, name):
+    def sensor_parent(self, name):
+        return self._sensor_parents[name]
+
+    def sensor_offset(self, name):
+        """Gazebo sensor pose in the link to which the sensor is attached."""
         pose = np.fromstring(self.sensors[name].findtext("pose"), sep=" ")
         return transform(pose[:3], pose[3:])
 
-    def write(self, out, soil, speed, cameras, width, sensors=True, pitch=0.0):
-        """Write a standalone URDF and attach Gazebo sensors to the moving mast."""
+    def sensor_in_head(self, name):
+        if self.sensor_parent(name) != "head_pitch_link":
+            raise ValueError(f"{name} is mounted on the chassis")
+        return self.sensor_offset(name)
+
+    def write(self, out, soil, speed, cameras, width, sensors=True, pitch=0.0, *, lamp_power=0):
+        """Write a standalone URDF with Gazebo sensors on their physical mounts."""
         root = deepcopy(self.description)
+        if lamp_power:
+            lights.add_lights(root, lamp_power)
         if sensors:
             for name, source in self.sensors.items():
                 sensor = deepcopy(source)
@@ -298,7 +341,7 @@ class Rover:
                     image = sensor.find("camera/image")
                     image.find("width").text = str(width)
                     image.find("height").text = str(round(width * 9 / 16))
-                ET.SubElement(root, "gazebo", reference="head_pitch_link").append(sensor)
+                ET.SubElement(root, "gazebo", reference=self.sensor_parent(name)).append(sensor)
         plugins = ET.SubElement(root, "gazebo")
         rocker = ET.SubElement(
             plugins, "plugin", filename="libLunarSoil.so", name="lunar::RockerCoupling"

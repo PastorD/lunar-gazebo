@@ -3,12 +3,14 @@
 import json
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 from .dem import SITES, PolarDEM
+from .lights import HEADLIGHT_INTENSITY, SUN_INTENSITY
 from .materials import write_materials
 from .mounts import cameras_for, mount_for
 from .robot import load_robot
@@ -45,6 +47,9 @@ class Config:
     model: str = "hapke"
     backend: str = "cpu"
     pitch: float = 0.0
+    camera_mount: str = "chassis"
+    headlights: bool = False
+    headlight_intensity: float = HEADLIGHT_INTENSITY
     speed: float = 0.0
     width: int = 640
     aa: int = 1
@@ -64,6 +69,12 @@ class Config:
     follow: str | None = None
 
     def __post_init__(self):
+        if self.camera_mount not in ("chassis", "mast"):
+            raise ValueError("Choose chassis or mast for camera_mount")
+        if not isinstance(self.headlights, bool) or not 0 < self.headlight_intensity < np.inf:
+            raise ValueError("Use boolean headlights and a finite positive headlight intensity")
+        if (self.robot or self.world_only) and (self.headlights or self.camera_mount != "chassis"):
+            raise ValueError("Declare cameras and lights in your own robot description")
         if self.world_only and (self.robot or self.soil != "rigid"):
             raise ValueError(
                 "Use --robot for deformable wheel contact. --world-only uses rigid soil"
@@ -253,7 +264,7 @@ class Scene:
             if not cfg.follow:
                 cfg.stream_rocks = False
         else:
-            self.rover = Rover()
+            self.rover = Rover(camera_mount=cfg.camera_mount)
             self.tracked_model = "rover"
             height = 0.91
         self.sun = sun_position(cfg.lat, cfg.lon, cfg.hour, cfg.season)
@@ -446,6 +457,16 @@ class Scene:
             np.asarray(z, dtype="<f4").tofile(f)
         tmp.replace(self.cfg.out / "soil.bin")
 
+    @cached_property
+    def solar_ridge(self):
+        """A single DEM ray also works in offline surveys without a world export."""
+        return self.dem.horizon(self.sun.azimuth_deg, self.cfg.radius_km * 1000)
+
+    @cached_property
+    def visibility(self):
+        elev, _, _ = self.solar_ridge
+        return float(solar_visibility(self.sun.elevation_deg, elev[0]))
+
     def metadata(self):
         c = self.cfg
         radius = c.radius_km * 1000
@@ -459,8 +480,7 @@ class Scene:
             header="azimuth_deg,elevation_deg,ridge_range_m,full_distance_covered",
             comments="",
         )
-        elev, dist, covered = self.dem.horizon(self.sun.azimuth_deg, radius)
-        self.visibility = float(solar_visibility(self.sun.elevation_deg, elev[0]))
+        elev, dist, covered = self.solar_ridge
         info = dict(
             config=vars(c),
             tracked_model=self.tracked_model,
@@ -525,14 +545,15 @@ class Scene:
         tag(sun, "direction", " ".join(map(str, -self.sun.direction)))
         tag(sun, "diffuse", "1 1 1 1")
         tag(sun, "specular", "1 1 1 1")
-        tag(sun, "intensity", 5 * self.visibility)
+        tag(sun, "intensity", SUN_INTENSITY * self.visibility)
         world.extend(self.models.values())
         if not c.world_only:
             if self.robot:
                 path = self.robot.write(c.out)
             else:
                 path = self.rover.write(
-                    c.out, c.soil, c.speed, c.cameras, c.width, c.sensors, c.pitch
+                    c.out, c.soil, c.speed, c.cameras, c.width, c.sensors, c.pitch,
+                    lamp_power=c.headlight_intensity if c.headlights else 0,
                 )
             robot = ET.SubElement(world, "include")
             tag(robot, "uri", path.as_uri())

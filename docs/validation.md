@@ -8,7 +8,7 @@ The [Mons Mouton view](images/mouton-hapke.png) uses [PGDA Product 104, region A
 
 ```bash
 uv run --locked lunar snapshot --site mouton --quality fine --width 896 \
-  --disc-samples 5 --aa 2 --pitch 10 --yaw 0 --hour 14 --season 270 \
+  --disc-samples 5 --aa 2 --camera-mount mast --pitch 10 --yaw 0 --hour 14 --season 270 \
   --seed 42 --cameras left --model hapke --out output/cover
 uv run --locked python -m tools.gallery --out output/gallery
 ```
@@ -17,13 +17,52 @@ The left camera looks east with 10° downward pitch. The [gallery script](../too
 
 At Mons Mouton the Sun is 5.505° above horizontal at azimuth 329.86° for this exposure. The 80 km horizon scan has complete coverage. In `scene.json`, check the origin height (`datum_m`, 6,417.352 m), ridge angle (`ridge_deg`, 1.093°) and ridge range (`ridge_range_m`, 110 m). The ridge is the highest point in angular elevation toward the Sun from 2 m above the site.
 
+## Front cameras at lunar midnight
+
+The reference rover's camera apertures sit above the front edge of the deck, which ends at X = 0.86 m and Z = 0.261 m. Positions below use the `base_link` frame in metres, with positive Y to the left. Both pairs follow chassis roll and pitch. The OS1 remains on the mast.
+
+| Pair | X | Y (left / right) | Z | Baseline | Downward tilt |
+|---|---:|---:|---:|---:|---:|
+| Stereo | 0.896 | +0.200 / −0.200 | 0.400 | 0.40 m | 12° |
+| Dash | 0.896 | +0.145 / −0.145 | 0.322 | 0.29 m | 24° |
+
+These are saved Jetty camera messages from a stationary rover at Mons Mouton, with identical terrain seed, heading and spawn. The native RGB frames were recorded at 0.700 s using software EGL. At local midnight in southern winter, the Sun was at −6.121° and the ridge at −4.019°. The visible solar disk fraction was zero.
+
+| Afternoon, left camera, lamps off | Midnight, left camera, lamps off |
+|---|---|
+| ![Afternoon sunlight grazes the rocks](images/mouton-day-left.png) | ![Black control frame with the Sun hidden and lamps off](images/mouton-night-off.png) |
+| **Midnight, left camera, lamps on** | **Midnight, right camera, lamps on** |
+| ![Illuminated rock and two shadows in the left view](images/mouton-night-left.png) | ![Same rock in the right view](images/mouton-night-right.png) |
+| **Midnight, left dash camera, lamps on** | **Midnight, left stereo Hapke preview, lamps on** |
+| ![Closer ground view from the dash camera](images/mouton-night-dash.png) | ![Ray-traced Hapke image](images/mouton-night-hapke.png) |
+
+Both midnight stereo images were completely black with the lights off, including the independent float photometry buffers. With the lamps on, the left and right native frames had **341,158** and **340,905** nonzero pixels respectively, out of 451,584. Each stereo run returned 37,294 valid native OS1 samples. The Hapke preview came from a separate CPU worker at 0.215 s. The two paths use [different brightness responses](photometry.md#rover-spotlights).
+
+Reproduce the frames from the repository root with Bash.
+
+```bash
+capture_front() {
+  local destination="$1"
+  shift
+  uv run --locked lunar run --site mouton --quality fast --seed 43 --yaw 68 \
+    --camera-mount chassis --width 896 --aa 2 --photo-hz 3 --headless --record \
+    --timeout 240 --until 0.72 --out "output/$destination" "$@"
+}
+capture_front day-chassis --cameras stereo --hour 14 --season 270
+capture_front midnight-off --cameras stereo --hour 0 --season 90
+capture_front midnight-on --cameras stereo --hour 0 --season 90 --headlights
+capture_front night-dash --cameras dash --hour 0 --season 90 --headlights
+```
+
+In a separate 2.4 s drive with `--speed 0.6 --pitch 22`, the chassis moved 1.16 m horizontally and the front left camera continued to expose the terrain. The [mount tests](../tests/test_chassis_optics.py) check the apertures, Gazebo sensor poses and ROS optical transforms. The [lighting tests](../tests/test_lamp_shading.py) check beam motion and shadowing. Run `uv run --locked python -m tools.ci_smoke night` to repeat the paired darkness and illumination checks with the Jetty server at 320 × 180.
+
 ## Sensors at Mons Mouton
 
 The four-camera test starts at rest on SCM soil. It uses the fast mesh, Hapke reflectance, a three-sample solar disk and the optional ground-shadow mask for rocks. The [photometry backend](photometry.md#measured-shading-cost) evaluates I/F through OpenGL compute. Gazebo renders the native RGB streams and lidar independently.
 
 ```bash
 LIBGL_ALWAYS_SOFTWARE=1 uv run --locked lunar run --headless --site mouton \
-  --quality fast --soil scm --backend gl --width 320 --cameras all \
+  --quality fast --soil scm --backend gl --width 320 --cameras all --camera-mount mast \
   --rock-shadows ground --record --disc-samples 3 --until 1.5 --out output/all
 uv run --locked python -m tools.compare_os1 output/all
 ```

@@ -149,8 +149,7 @@ def render(scene, info):
     try:
         # Match the optical centre and orientation of the static OGRE sensor.
         pose = transform(info["camera_xyz"], (0, info["pitch_rad"], 0))
-        head = pose @ np.linalg.inv(scene.rover.sensor_in_head("stereo_left"))
-        images, _ = rays.camera("stereo_left", head)
+        images, _ = rays.camera("stereo_left", world_pose=pose)
         pixels = display(images["hapke"])
         Image.fromarray(pixels).save(scene.cfg.out / "hapke.png")
     finally:

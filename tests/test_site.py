@@ -19,7 +19,7 @@ from tools.site import GUIDES, build
 MODULES = {
     "dem": ("terrain.html", ("site",)),
     "terrain": ("terrain.html", ("quality",)),
-    "core": ("start.html", ("cameras",)),
+    "core": ("start.html", ("cameras", "camera_mount")),
     "photometry": ("photometry.html", ("model", "backend")),
     "soil": ("soil.html", ("soil",)),
     "collector": ("start.html", ()),  # Separate offline CLI

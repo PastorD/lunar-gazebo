@@ -24,7 +24,7 @@ if (get('sites')) {
       get('values').append(field);
     }
     get('command').textContent = 'uv run --locked lunar snapshot --site '+s.site+' --hour '+s.hour+' --season '+s.season+
-      ' --yaw '+s.yaw+' --pitch '+s.pitch+' --seed '+s.seed+' --cameras left --quality fine --width 896 --aa 2 --disc-samples 5 --model hapke --out output/'+s.site;
+      ' --yaw '+s.yaw+' --camera-mount mast --pitch '+s.pitch+' --seed '+s.seed+' --cameras left --quality fine --width 896 --aa 2 --disc-samples 5 --model hapke --out output/'+s.site;
   }
   buttons.forEach((b,i) => {
     b.onclick = () => show(i);

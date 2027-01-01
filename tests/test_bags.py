@@ -85,8 +85,10 @@ def test_mcap_replay(tmp_path):
     info = messages["/rover/stereo_left/camera_info"]
     assert info.header == camera.header
     np.testing.assert_allclose(info.k[[0, 2, 5]], [32 / np.tan(np.deg2rad(35)), 31.5, 17.5])
+    assert tf[camera.header.frame_id].header.frame_id == "base_link"
     np.testing.assert_allclose(
-        quaternion(tf[camera.header.frame_id].transform.rotation)[:, 2], [1, 0, 0], atol=1e-12
+        quaternion(tf[camera.header.frame_id].transform.rotation)[:, 2],
+        rover.sensor_offset("stereo_left")[:3, 0], atol=1e-12
     )
     scan = messages["/rover/os1/points_masked"]
     assert [field.name for field in scan.fields] == list("xyz")

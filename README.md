@@ -142,6 +142,7 @@ Open `output/survey/report.html` in a browser. Select any line or table entry fo
 - Set `area_m` to west, south, east and north in local metres relative to `site`. `min_distance_m` and `max_distance_m` bound straight-line separation. Set both to 100 for exactly 100 m between waypoints. The actual path can be longer. The report sums horizontal lengths and excludes transfers between independent runs.
 - The planner draws a distance and bearing, then samples a start that fits both endpoints. It searches lateral offsets with steering and grade penalties, fits a cubic spline and rechecks it at intervals of at most 2.5 cm. It rejects invalid pairs up to `max_attempts`. A 1.94 m radius footprint must clear fixed rocks ≥ 0.25 m and craters ≥ 2.5 m in diameter by another 0.15 m. The minimum turning radius is 6 m. The default 25° slope limit uses smoothed terrain at the centreline. These geometric checks cannot establish traction or stability.
 - Each `route_NNN/bag` is an indexed, Zstd-compressed ROS 2 MCAP with CDR messages. Motion, joint states, ideal lunar IMU, odometry, TF and clock run at 20 Hz. Static TF is latched. The Hapke left camera (224 × 126 mono8 with CameraInfo) and masked OS1 (128 × 1024 organized XYZ) sample at 1 Hz each. Set `camera_hz` and `lidar_hz` to divisors of `motion_hz` for higher rates.
+- For night recordings at Mons Mouton, set `hour = 0`, `season_deg = 90` and `headlights = true` in the TOML file. The default `camera_mount = "chassis"` records the front left view with its matching optical transform.
 - Collection runs offline. It fits the articulated rover to the terrain along each accepted path and ray traces both sensors in the generated scene. It prescribes motion, keeps rocks stationary and omits slip, impacts, soil forces and sensor noise. Use a Gazebo drive for contact dynamics.
 
 With ROS 2 Jazzy and the MCAP storage plugin installed, inspect and replay one route at a time. Each episode starts at time zero and already contains `/clock`. Set consumers to `use_sim_time:=true` and leave the player's extra clock disabled.
@@ -176,6 +177,22 @@ uv run --locked lunar run --headless --physics-only --soil bekker-wong --quality
 ```
 
 `uv run --locked lunar --help` lists all options. `--until` uses simulated seconds. The default runs until the GUI closes or you stop the process. `--timeout` sets a wall-clock limit for the live loop. `uv run --locked lunar build` writes `lunar.sdf`, a generated URDF and local assets without starting the server. These files use absolute paths. Opening the world directly with `gz sim` requires `GZ_SIM_SYSTEM_PLUGIN_PATH="$PWD/build/soil:$GZ_SIM_SYSTEM_PLUGIN_PATH"` and gives a fixed terrain window without the Python sensor or streaming services.
+
+### Front cameras and headlights
+
+The reference rover carries two camera pairs on the **top front edge of the chassis**. The stereo pair looks 12° down and the dash pair looks 24° down. Use `--cameras all` for both. The OS1 stays on the movable mast. Use `--camera-mount mast` only if you want to steer the cameras with the lidar.
+
+Enable the two front spotlights with `--headlights`. They follow the chassis in Gazebo and the photometric cameras. They start off by default. Change their relative power with `--headlight-intensity` (default 15 per lamp).
+
+```bash
+uv run --locked lunar run --site mouton --quality fast --seed 43 --yaw 68 \
+  --hour 0 --season 90 --headlights --cameras stereo --width 896 \
+  --headless --record --until 0.72 --out output/night
+```
+
+[![Native front left camera at lunar midnight with both headlights on](docs/images/mouton-night-left.png)](docs/validation.md#front-cameras-at-lunar-midnight)
+
+See the [day and night sensor recordings](docs/validation.md#front-cameras-at-lunar-midnight), [ROS 2 launch and URDF examples](docs/ros2.md#rover-lighting) and [beam model](docs/photometry.md#rover-spotlights).
 
 ### Location, Sun and resolution
 
@@ -271,7 +288,7 @@ The steering topics follow `/rover/front_left_steer_joint/position` for all four
 Reverse with the head pitched down to keep the tracks in view. This uses the SCM solver and updates both the Gazebo viewport and the onboard cameras. The default `rigid` mode leaves no marks.
 
 ```bash
-uv run --locked lunar run --soil scm --quality fast --speed -0.85 --pitch 28 \
+uv run --locked lunar run --soil scm --quality fast --speed -0.85 --camera-mount mast --pitch 28 \
   --cameras left --rock-shadows ground --record --out output/tracks
 ```
 
