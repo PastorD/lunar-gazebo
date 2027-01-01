@@ -135,7 +135,8 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           uv run --locked python -c "import rclpy, rosbag2_py, lunar_sim.recording"
-          uv run --locked python -m pytest -v tests/test_collect.py tests/test_recording.py
+          # Keep system launch_testing and its unrelated system Python deps out of uv.
+          uv run --locked python -m pytest --disable-plugin-autoload -v tests/test_collect.py tests/test_recording.py
       - name: Drive a four-wheel URDF across a rolling boundary and measure SCM support
         run: uv run --locked python -m tools.ci_robot
       - name: Build from the source distribution and run after removing its source and build directories

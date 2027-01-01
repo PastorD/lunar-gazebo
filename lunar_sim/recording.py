@@ -106,6 +106,14 @@ class Samples:
     def _publish(self, topic: str, msg: object) -> None:
         self.publishers[topic].publish(msg)
         self.counts[topic] += 1
+        # A retransmission of an image or scan can span several /clock ticks.
+        # Keep simulation time fixed until DDS has delivered the sensor sample.
+        if topic.startswith("/rover/"):
+            self._wait_for_ack(topic)
+
+    def _wait_for_ack(self, topic: str) -> None:
+        if not self.publishers[topic].wait_for_all_acked(Duration(seconds=5)):
+            raise RuntimeError(f"Unacknowledged data on {topic}")
 
     def motion(
         self,
@@ -281,9 +289,8 @@ def record(path: Path, rover: Rover, width: int, domain: int) -> Generator[Sampl
                     samples.publishers["/clock"].publish(Clock(clock=Time(nanosec=1)))
                 time.sleep(0.2)
             yield samples
-            for pub in samples.publishers.values():
-                if not pub.wait_for_all_acked(Duration(seconds=5)):
-                    raise RuntimeError(f"Unacknowledged data on {pub.topic_name}")
+            for topic in samples.publishers:
+                samples._wait_for_ack(topic)
             # A DDS acknowledgement precedes the subscriber callback.
             time.sleep(0.05)
         finally:

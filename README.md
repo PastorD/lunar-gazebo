@@ -328,13 +328,13 @@ uv run --locked python -m http.server 8000 --directory build/site --bind 127.0.0
 
 To render the gallery inputs from the DEMs, run `uv run --locked python -m tools.gallery` before building the site. Open [the local gallery](http://127.0.0.1:8000/) or open `build/site/index.html` offline. CI checks the gallery images, links and numerical results. The [simulator workflow](.github/workflows/ci.yml) runs CPU and shader tests, downloads verified DEMs and exercises Jetty through ROS 2. Its optional hardware benchmark targets a registered Linux runner labeled `gpu` on a manual main-branch run.
 
-Check Python changes from the project root. Ruff checks function annotations and public docstrings, while ty checks how the types are used. The ROS recording tests run in a sourced ROS 2 environment with the DEM cache populated.
+Check Python changes from the project root. Ruff checks function annotations and public docstrings, while ty checks how the types are used. The ROS recording tests run in a sourced ROS 2 environment with the DEM cache populated. Disable pytest plugin autoload to keep unrelated system ROS test plugins out of the uv environment.
 
 ```bash
 uv run --locked ruff format --check .
 uv run --locked ruff check .
 uv run --locked ty check
-uv run --locked python -m pytest -q
+uv run --locked python -m pytest --disable-plugin-autoload -q
 ```
 
 The [coverage report](https://github.com/PastorD/lunar-gazebo/blob/badges/coverage.md) measures Python lines in `lunar_sim` exercised by the `models` job. Gazebo integration tests, C++ plugins and browser code are outside this percentage. To reproduce it locally, run `uv run --locked coverage run --source=lunar_sim -m pytest` followed by `uv run --locked coverage report --precision=2` with `LUNAR_DEM_CACHE` unset.
