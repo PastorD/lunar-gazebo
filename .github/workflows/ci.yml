@@ -113,6 +113,8 @@ jobs:
           uv run --locked cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(uv run --locked python -c 'import sys; print(sys.executable)')"
           cmake --build build --parallel 2
           uv run --locked ctest --test-dir build --output-on-failure
+      - name: Compare native OBJ bytes with Python and verify OS1 range queries
+        run: LUNAR_OBJ_WRITER=native uv run --locked python -m pytest -q tests/test_obj_writer.py tests/test_rocks.py tests/test_tracks.py
       - name: Check loaded and airborne tracks in Jetty and Hapke camera images
         run: uv run --locked python -m tools.track_demo --native
       - uses: actions/cache@v4
@@ -141,7 +143,7 @@ jobs:
           source install/setup.bash
           export PATH="/opt/ros/jazzy/bin:/usr/bin:/bin"
           if command -v uv; then exit 1; fi
-          /usr/bin/python3 check_install.py --cache "$LUNAR_DEM_CACHE" --out "$project/output/ci"
+          LUNAR_OBJ_WRITER=native /usr/bin/python3 check_install.py --cache "$LUNAR_DEM_CACHE" --out "$project/output/ci"
       - name: Compare all contact modes on the same 18 s rolling terrain traverse
         run: uv run --locked python -m tools.ci_smoke drive
       - name: Compare native and Hapke camera frames at midnight with headlights off and on
@@ -226,7 +228,7 @@ jobs:
       - name: Exercise installed launches, wheel support and cameras with a host UID
         run: |
           mkdir -p /tmp/verified-lola output/container
-          docker run --rm --user "$(id -u):$(id -g)" -e GZ_IP=127.0.0.1 \
+          docker run --rm --user "$(id -u):$(id -g)" -e GZ_IP=127.0.0.1 -e LUNAR_OBJ_WRITER=native \
             -e LIBGL_ALWAYS_SOFTWARE=1 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
             -v "$PWD/tools/check_install.py:/tmp/probe.py:ro" \
             -v /tmp/verified-lola:/dem:ro -v "$PWD/output/container:/work" \

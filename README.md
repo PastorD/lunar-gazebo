@@ -222,6 +222,8 @@ The benchmark identifies the device, includes data transfer, reports numerical d
 
 Build the release plugin above after updating the checkout. Run this from the repository root on the computer you want to measure. Keep other workloads idle and use the same DEM cache, seed, camera settings and power mode when comparing computers.
 
+The standard CMake build includes a C++ terrain mesh writer. Python-only installations retain the Python writer. The benchmark records the selection in `machine.obj_writer`. Set `LUNAR_OBJ_WRITER=python` or `LUNAR_OBJ_WRITER=native` to compare them. See [measurements for terrain, cameras and lidar](docs/validation.md#where-native-code-helps) for the full drive and matched-input tests.
+
 ```bash
 # Three fresh drives with SCM, native OS1 and stereo, and photometric stereo
 uv run --locked python -m tools.benchmark_sim

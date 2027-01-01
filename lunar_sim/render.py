@@ -251,8 +251,14 @@ class RaySensors:
         pose = self.pose("os1_rev8", head)
         directions = rays[mask] @ pose[:3, :3].T
         origins = np.broadcast_to(pose[:3, 3], directions.shape)
-        hits = self._query(origins, directions)
-        r = hits["tfar"]
+        # Lidar only needs the nearest distance. Pass the current upper bound to
+        # each Embree layer instead of materializing normals and triangle IDs.
+        origins = np.ascontiguousarray(origins, dtype="f")
+        directions = np.ascontiguousarray(directions, dtype="f")
+        r = None
+        for layer in (self.ground, self.fixed if self.fixed_ids else None, self.moving):
+            if layer is not None:
+                r = layer.run(origins, directions, dists=r, query="DISTANCE")
         r[(r < cfg["min_range_m"]) | (r > cfg["max_range_m"])] = np.nan
         ranges = np.full(mask.shape, np.nan, "f")
         ranges[mask] = r
@@ -310,15 +316,17 @@ class RaySensors:
         points = np.empty_like(normals) if lamps else None
         rocks = np.zeros(len(face), dtype=bool)
         ids = hit["geomID"][good]
+        prim, bary_u, bary_v = (hit[key][good] for key in ("primID", "u", "v"))
+        footprint = distance[good] * 1.4 / width
         # Group by mesh. Compute barycentric UVs in the source triangle, including seam splits.
         for idx in np.unique(ids):
             if idx == len(self.geometry):
                 kind, m = "rock", self.moving_mesh
             else:
                 kind, m, _ = self.geometry[idx]
-            use = ids == idx
-            tri = m.faces[hit["primID"][good][use]]
-            u, v = hit["u"][good][use], hit["v"][good][use]
+            use = np.flatnonzero(ids == idx)
+            tri = m.faces[prim[use]]
+            u, v = bary_u[use], bary_v[use]
             weights = np.c_[1 - u - v, u, v]
             point, lifted = _shadow_origins(m, tri, weights, face[use])
             if lamps:
@@ -332,8 +340,7 @@ class RaySensors:
                 normals[use] = n
                 continue
             uv = np.einsum("ij,ijk->ik", weights, m.uv[tri])
-            footprint = distance[good][use] * 1.4 / width
-            maps = _texture(self.scene.cfg.seed, kind, uv, footprint)
+            maps = _texture(self.scene.cfg.seed, kind, uv, footprint[use])
             albedo[use] = maps[:, 0] * m.albedo_scale
             if kind == "regolith":
                 tangent = np.broadcast_to([1.0, 0.0, 0.0], n.shape)

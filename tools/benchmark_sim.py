@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from lunar_sim.cli import add_world_options, world_config
+from lunar_sim.obj_writer import native_writer
 from lunar_sim.timing import DriveWindow
 from lunar_sim.world import Scene
 from tools.benchmark_photo import _cpu
@@ -90,6 +91,7 @@ def machine_info():
         else None,
         "memory_gib": round(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30, 2),
         "python": platform.python_version(),
+        "obj_writer": "native" if native_writer() is not None else "python",
         "gazebo": version(gz, "--version") if gz else version("gz", "sim", "--versions"),
         "git": version("git", "describe", "--always", "--dirty", "--abbrev=12"),
         "omp_num_threads": os.environ.get("OMP_NUM_THREADS", "unset"),

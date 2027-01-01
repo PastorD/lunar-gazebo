@@ -159,7 +159,7 @@ class Bridge:
         try:
             if (msg.vertical_count, msg.count) != self.aperture.shape:
                 raise ValueError("Gazebo scan and OS1 profile shapes differ")
-            r = np.asarray(msg.ranges, dtype="f").reshape(self.aperture.shape)
+            r = np.fromiter(msg.ranges, dtype="f", count=len(msg.ranges)).reshape(self.aperture.shape)
             r[~(self.aperture & np.isfinite(r) & (r >= msg.range_min) & (r <= msg.range_max))] = (
                 np.nan
             )

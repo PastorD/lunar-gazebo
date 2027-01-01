@@ -159,6 +159,84 @@ The `tools.ci_smoke drive` command also runs both drop cases. Inspect `output/ci
 
 The hosted Jazzy test started the rover at rest. A ROS 2 CLI publisher sent 1.1 rad/s to the wheel command relay at 10 Hz. With Bekker–Wong enabled, the final base position was 2.041 m east and 0.009 m south at 8.003 s. This verifies that a wheel command crosses the ROS-to-Gazebo boundary and produces motion. See the [command guide](ros2.md) for reproduction and the separate Lyrical sensor bridge.
 
+## Where native code helps
+
+The standard CMake build includes [a C++17 OBJ writer](../soil/ObjWriter.cc). It formats terrain and rock geometry for Gazebo, including deformed SCM pages. It leaves mesh resolution, contact forces, UVs and vertex normals unchanged. Python still generates the terrain. Wheel contact already runs in the C++ soil plugin.
+
+The default `LUNAR_OBJ_WRITER=auto` looks for `build/soil/libLunarObj.so` in a checkout or `lib/libLunarObj.so` in a ROS installation. Python-only installations work without a compiler. Set `python` to force the reference implementation or `native` to require the library. Restart the process after changing this variable. A file write error always propagates.
+
+To isolate the writer on your computer, build in Release mode and run the same checkout twice. Use a fresh output directory for each run. The report lists the writer, delivered sensor rates and terrain updates.
+
+```bash
+for writer in python native; do
+  LUNAR_OBJ_WRITER="$writer" uv run --locked python -m tools.benchmark_sim \
+    --profile full --soil scm --quality fast --cameras stereo --width 480 \
+    --photo-hz 2 --warmup 1 --duration 3 --repeat 5 --out "output/mesh-$writer"
+done
+```
+
+### Moving rover
+
+The [ten trial records, SCM replay and shader measurements](results/drive-optimization.json) compare [the reference checkout](https://github.com/PastorD/lunar-gazebo/commit/cdb20dd1d901e8e66c9b1283161eec041fb03f14) with the combined writer and sensor changes. Each trial started a fresh Jetty 10.8.0 server on a shared AMD EPYC 9V74 VM with nine logical CPUs and Mesa llvmpipe. The workload used Mons Mouton (PGDA 104, A310), seed 42, fast terrain, SCM, 480 × 270 stereo and OS1. The native streams targeted 10 Hz. The CPU Hapke pair and geometric scan targeted 2 Hz.
+
+Each 0.8 m/s command covered 2.27 m during the three measured simulation seconds following one second of warmup. Every drive refreshed the tracks 15 times. None crossed a rolling-window boundary. The table gives medians of five runs per version. Stage times cover the measured interval and overlap across threads. Setup is separate.
+
+| Metric | Reference | Optimized |
+|---|---:|---:|
+| Real-time factor | 0.0552× | 0.0633× |
+| Wall time (min–max) | 54.36 s (47.60–65.77) | 47.36 s (43.16–58.39) |
+| Setup | 13.09 s | 11.24 s |
+| Native render pass | 41.15 s | 38.80 s |
+| Terrain build and export | 8.48 s | 3.98 s |
+| Camera materials | 9.46 s | 5.63 s |
+| Photometric shading | 1.34 s | 1.45 s |
+| Native OS1 masking | 0.94 s | 0.65 s |
+| Geometric OS1 scan | 1.99 s | 2.56 s |
+| Soil plugin | 2.85 s | 2.37 s |
+
+Median RTF increased **14.7%**. The first two reference trials overlapped with separate CPU measurements. Using only the last three trials of each version yields **9.4%**. The time ranges overlap, so the exact gain is uncertain. Every drive delivered six complete photometric sets. Native streams delivered 28–31 messages per stream before and 27–31 after. Two trials in each group had a rate warning. Native software rendering remained the largest measured stage.
+
+### Identical SCM inputs
+
+The first reference drive produced 15 deformation snapshots at approximately 0.2 s intervals on the 2 cm soil grid. Two independent surface histories replayed these snapshots at a fixed window origin, alternating which writer went first. Each timer covers the same `Scene.update` call including reading the cells, rebuilding deformed surfaces and writing the meshes. It excludes Gazebo, sensor rendering and file comparison.
+
+| Writer | Median update | Middle 50% | Total for 15 updates |
+|---|---:|---:|---:|
+| Python | 198.2 ms | 159.1–264.5 ms | 3.514 s |
+| C++ | 76.3 ms | 61.7–97.8 ms | 1.496 s |
+
+The median update was **2.60× faster**. C++ won 14 of 15 pairs. All 260 OBJ files (40,424,968 bytes) matched byte for byte. [Writer tests](../tests/test_obj_writer.py) also cover empty meshes, noncontiguous arrays, optional material headers and invalid input.
+
+### Camera and OS1
+
+The camera now selects valid hit attributes once and reuses pixel indices for each mesh. The OS1 asks Embree only for the nearest range and carries the current distance limit across terrain, fixed rocks and moving rocks. The [range test](../tests/test_rocks.py) checks every admitted beam against the full intersection query after moving a stone. Native Gazebo ranges are read directly into a NumPy array with a known sample count.
+
+The geometric scan timer increased during the full drives. To isolate the query, repeated scans used the same pose and deformed scene in alternating order. Distances and XYZ matched exactly. Reusing the scene, distance-only scans were faster in 61 of 80 pairs (median 32.3 ms versus 36.1 ms). On the first scan of a fresh scene they won only 6 of 16 pairs. SCM refreshes can invalidate the scene between exposures. The Python change helps repeated queries, with no established speedup on a changing scene.
+
+The table gives median wall milliseconds for an entire warm left Hapke frame over 12 rounds, rotating the order of the variants. Both scenes use the front chassis mount at Mons Mouton. The first uses seed 43 and yaw 68°. The second uses seed 42, yaw 0° and a recorded deformation snapshot. The final column adds a prototype C++ trilinear texture filter to the optimized NumPy path.
+
+| Scene | Pixels | Original NumPy | Optimized NumPy | With C++ filter |
+|---|---:|---:|---:|---:|
+| Initial terrain | 320 × 180 | 369 | 335 | 373 |
+| Initial terrain | 640 × 360 | 1,093 | 887 | 920 |
+| Initial terrain | 896 × 504 | 1,862 | 1,609 | 1,496 |
+| Wheel tracks | 480 × 270 | 538 | 425 | 397 |
+| Wheel tracks | 640 × 360 | 912 | 830 | 696 |
+| Wheel tracks | 896 × 504 | 1,565 | 1,558 | 1,339 |
+
+Replaying the texture lookups alone for 209,702 samples took 316 ms in NumPy and 65 ms in C++. Across complete frames the extra C++ filter ranged from 11% slower to 16% faster with overlapping timing spreads. The simulator keeps NumPy filtering to avoid a second implementation for a view-dependent gain. The two scenes ran under different CPU scheduling conditions. Compare columns within a row. The [camera measurements](results/camera-measurements.json) include individual timings and numerical checks.
+
+### GPU assessment
+
+The [OpenGL compute path](photometry.md#cpu-and-opengl-compute) already covers all six photometric laws. This computer had only Mesa llvmpipe. In nine warm trials with 65,536 samples, median Hapke shading took 23.79 ms with NumPy and 4.53 ms with software OpenGL including transfers. The maximum absolute I/F difference across all six models was below 0.000004. Both paths here ran on the CPU. These timings exclude visibility, texture sampling and native Gazebo rendering.
+
+On a physical GPU, run the shader benchmark without `--allow-software` and compare the same full drive using `--backend cpu` and `--backend gpu`. The latter requires a hardware renderer. Judge any gain by the delivered sensor rates and RTF as well as the shader time.
+
+```bash
+uv run --locked python -m tools.benchmark_photo --samples 65536 --repeat 9 \
+  --output output/hardware.json
+```
+
 ## Test suite
 
 Cache the south-polar and Mons Mouton grids to enable the real-data tests. The remaining checks can run without fetching NASA products. The compute shader tests require an EGL implementation with desktop OpenGL 4.3. CTest uses the configured CMake build directory.

@@ -46,6 +46,7 @@ def installed():
 
     plugin_dir = prefix / "lib"
     check((plugin_dir / "libLunarSoil.so").is_file(), f"Missing soil plugin in {plugin_dir}")
+    check((plugin_dir / "libLunarObj.so").is_file(), f"Missing OBJ writer in {plugin_dir}")
     paths = os.environ.get("GZ_SIM_SYSTEM_PLUGIN_PATH", "").split(os.pathsep)
     check(plugin_dir in {Path(p).resolve() for p in paths if p}, "Missing Gazebo plugin path hook")
 

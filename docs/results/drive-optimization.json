@@ -1,0 +1,1522 @@
+{
+  "reference_revision": "cdb20dd1d901e8e66c9b1283161eec041fb03f14",
+  "variants": {
+    "reference": "Python OBJ writer and original sensor paths",
+    "optimized": "C++17 OBJ export, reuse of NumPy camera hit indices, distance-only Embree scan and direct float scan conversion"
+  },
+  "notes": "Chronological order. Gazebo Jetty server with Zenoh transport on loopback. Fresh process per trial, warm DEM cache, shared VM. The first two reference runs overlapped with separate CPU measurements. Stage elapsed times can overlap.",
+  "machine": {
+    "os": "Linux-6.18.64-x86_64-with-glibc2.39",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logical_cpus": 9,
+    "available_cpus": 9,
+    "memory_gib": 9.73,
+    "python": "3.12.3",
+    "gazebo": "10.8.0",
+    "omp_num_threads": "2",
+    "openblas_num_threads": "1",
+    "software_gl_requested": "1",
+    "ogre2_renderer": "llvmpipe (LLVM 20.1.2, 256 bits)"
+  },
+  "settings": {
+    "duration": 3.0,
+    "warmup": 1.0,
+    "timeout": 900,
+    "rtf_limit": 0,
+    "profile": "full",
+    "all_soils": false,
+    "photo_hz": 2.0,
+    "site": "mouton",
+    "location": null,
+    "regional_only": false,
+    "radius_km": 80.0,
+    "seed": 42,
+    "quality": "fast",
+    "clear_radius": 2.4,
+    "hour": 14.0,
+    "season": 270.0,
+    "yaw": 0.0,
+    "speed": 0.8,
+    "soil": "scm",
+    "backend": "cpu",
+    "pitch": 0,
+    "rock_shadows": "facet",
+    "model": "hapke",
+    "disc_samples": 1,
+    "aa": 1,
+    "width": 480,
+    "cameras": "stereo",
+    "camera_mount": "chassis",
+    "headlights": false,
+    "headlight_intensity": 15.0
+  },
+  "trials": [
+    {
+      "order": 1,
+      "variant": "reference",
+      "start_s": 90.889,
+      "end_s": 93.889,
+      "sim_s": 3.0,
+      "wall_s": 65.76702444900002,
+      "rtf": 0.04561556532523975,
+      "distance_m": 2.2704429300325843,
+      "displacement_m": 2.2703827326144195,
+      "pose_count": 1689,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1486,
+          "wall_s": 0.2792926210090627
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 8.550853200002166
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 9.976237084999411
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 3.5835207930008437
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.0023578200002702943
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 2.5594253720005327
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 2.413458586998786
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 12.079423778001
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 2.287420017999011
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 3.0006454510003095
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 10.17557865300023
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.16437074400118945
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 10.035500722000506
+        },
+        "lidar.mask": {
+          "calls": 28,
+          "wall_s": 0.9419559509992723
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 42.05444314799998
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.042756686
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.937349394999999
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.5485534159999994
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 47.57907239099999
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 28,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 29,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [
+        "native.os1 delivered 9.33 of 10 requested Hz."
+      ],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 12.682472349999898,
+      "warmup_s": 1.0
+    },
+    {
+      "order": 2,
+      "variant": "reference",
+      "start_s": 96.669,
+      "end_s": 99.671,
+      "sim_s": 3.0020000000000095,
+      "wall_s": 62.458541202000106,
+      "rtf": 0.048063882732885164,
+      "distance_m": 2.271749217212164,
+      "displacement_m": 2.2716890416333007,
+      "pose_count": 1624,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1406,
+          "wall_s": 0.21596112500401432
+        },
+        "lidar.mask": {
+          "calls": 31,
+          "wall_s": 1.3868033569983709
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 8.82972822199963
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 10.21969330400134
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 3.9699472139991485
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.0014022420000401326
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 3.2539657800002715
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.8349631099999897
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 10.70715130599956
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.7512238029994478
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 1.341381273000934
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 8.502362994000123
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.08046911400106183
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 7.481565969999792
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 40.05099917900002
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.065190906
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 3.049670734
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.5672188300000003
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 47.394904368999995
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 31,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 29,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [
+        "native.stereo_left delivered 9.66 of 10 requested Hz."
+      ],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 16.208551803999853,
+      "warmup_s": 1.0009999999999906
+    },
+    {
+      "order": 3,
+      "variant": "optimized",
+      "start_s": 96.281,
+      "end_s": 99.281,
+      "sim_s": 3.0,
+      "wall_s": 58.391441470000245,
+      "rtf": 0.05137739237934911,
+      "distance_m": 2.270442930502949,
+      "displacement_m": 2.2703827326144195,
+      "pose_count": 1594,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1366,
+          "wall_s": 0.3284785629930411
+        },
+        "lidar.mask": {
+          "calls": 31,
+          "wall_s": 0.8983683440010282
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 2.80373351299977
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 3.8258765999999014
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 4.326645470999665
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.03211034900050436
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 3.069090830999812
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.8894492500003253
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 6.748957297000288
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.6928330119999373
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 1.450406827000279
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 5.289851979999639
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.07653860800064649
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 6.8505636690001666
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 41.598798692
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.07612682400000001
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 3.655562221999999
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.9806152660000005
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 48.142569645999984
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 31,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 29,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 11.18730762999985,
+      "warmup_s": 1.0
+    },
+    {
+      "order": 4,
+      "variant": "optimized",
+      "start_s": 61.808,
+      "end_s": 64.808,
+      "sim_s": 3.000000000000007,
+      "wall_s": 43.15884850400016,
+      "rtf": 0.06951065897232993,
+      "distance_m": 2.27044293022877,
+      "displacement_m": 2.2703827326144195,
+      "pose_count": 1322,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1124,
+          "wall_s": 0.19953053299559542
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 4.689844847999666
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.004235028000493912
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 1.7104518390005978
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 3.984972493001351
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.13018204699938
+        },
+        "lidar.mask": {
+          "calls": 30,
+          "wall_s": 0.5253307300013148
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 5.937135779000073
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 5.050513307000983
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.2039386139995258
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 1.0606266339996182
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 4.712553524999294
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.06276882599922828
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 4.369255662999876
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 28.738823405
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.032622556000000004
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.3279952390000003
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 1.99362287
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 34.477944832999995
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 29,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [
+        "native.stereo_left delivered 9.67 of 10 requested Hz."
+      ],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 12.496411468000133,
+      "warmup_s": 1.0
+    },
+    {
+      "order": 5,
+      "variant": "reference",
+      "start_s": 69.05,
+      "end_s": 72.05,
+      "sim_s": 3.0,
+      "wall_s": 47.60444722300008,
+      "rtf": 0.06301932224833294,
+      "distance_m": 2.2704429302111424,
+      "displacement_m": 2.2703827326144195,
+      "pose_count": 1364,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1160,
+          "wall_s": 0.13921427900731942
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 8.264909621998868
+        },
+        "lidar.mask": {
+          "calls": 30,
+          "wall_s": 0.8612853790000372
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 9.448706519000098
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 3.192235914000321
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.0008323680003741174
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 1.9908082420006394
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.6447773170007167
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 9.17687486099976
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.2048732359994574
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 1.191642303000208
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 6.910023246000037
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.09269103899850961
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 6.570027921000019
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 29.365684513
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.03619242399999996
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.4264696069999987
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.010555637
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 35.493670213
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 17.307423341999765,
+      "warmup_s": 1.0
+    },
+    {
+      "order": 6,
+      "variant": "optimized",
+      "start_s": 76.604,
+      "end_s": 79.604,
+      "sim_s": 3.0,
+      "wall_s": 47.35666374099992,
+      "rtf": 0.06334905719725974,
+      "distance_m": 2.270442930436444,
+      "displacement_m": 2.2703827326144195,
+      "pose_count": 1376,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1187,
+          "wall_s": 0.19914137900241258
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 4.440305705999435
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.003287030001047242
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 2.0447570760002236
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 5.347647286999745
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 7.929016420001062
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.5588081410000996
+        },
+        "lidar.mask": {
+          "calls": 27,
+          "wall_s": 0.5309710710007494
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 5.630399484999089
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.1149693419997675
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 1.0158071320011004
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 5.126559438000186
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.05506785100033085
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 4.689119320000373
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 30.362172844999993
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.025278903000000005
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.343963284
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.003304254
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 38.804734621
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 27,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [
+        "native.os1 delivered 9.00 of 10 requested Hz."
+      ],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 12.811338703999809,
+      "warmup_s": 1.0
+    },
+    {
+      "order": 7,
+      "variant": "reference",
+      "start_s": 94.048,
+      "end_s": 97.049,
+      "sim_s": 3.0010000000000048,
+      "wall_s": 54.35607595800002,
+      "rtf": 0.05521001925008024,
+      "distance_m": 2.2710528505170107,
+      "displacement_m": 2.270992674970481,
+      "pose_count": 1456,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1278,
+          "wall_s": 0.24330862000169873
+        },
+        "lidar.mask": {
+          "calls": 30,
+          "wall_s": 0.9555470789982792
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 8.479685077999875
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 9.752028465999047
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 2.872297991999858
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.0009516009999970265
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 1.703457094999976
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.6367641499987258
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 9.458691017000092
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.6558456180005123
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 2.125184545999673
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 8.50283739399947
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.0965691909996167
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 6.626713848999771
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 33.95754475499999
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.048022770000000006
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.8544432620000006
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.218587036
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 40.31711412199999
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 31,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 12.65174435200015,
+      "warmup_s": 1.0010000000000048
+    },
+    {
+      "order": 8,
+      "variant": "optimized",
+      "start_s": 63.781,
+      "end_s": 66.782,
+      "sim_s": 3.0009999999999977,
+      "wall_s": 52.554172504000235,
+      "rtf": 0.05710298263704128,
+      "distance_m": 2.27105285026251,
+      "displacement_m": 2.270992674970481,
+      "pose_count": 1548,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1330,
+          "wall_s": 0.24048391099631772
+        },
+        "lidar.mask": {
+          "calls": 31,
+          "wall_s": 0.6518603580002491
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 3.5438431129987293
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.0011004109992427402
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 2.973633501999757
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.7790651669997715
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 3.1426386610010013
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 4.362678011999833
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 7.099292759000036
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.6230861340000047
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 1.549582601000111
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 6.037213917000372
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.09207693399957861
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 6.677347155000007
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 36.573743310999994
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.04427046999999999
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.9743178309999996
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.6332537599999997
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 42.75963122
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 31,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 11.226084367000112,
+      "warmup_s": 1.0009999999999977
+    },
+    {
+      "order": 9,
+      "variant": "optimized",
+      "start_s": 88.453,
+      "end_s": 91.453,
+      "sim_s": 3.0,
+      "wall_s": 46.54872113200008,
+      "rtf": 0.06444860196035847,
+      "distance_m": 2.2704429304971048,
+      "displacement_m": 2.2703827326144195,
+      "pose_count": 1392,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1179,
+          "wall_s": 0.152920077998715
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 4.086856335000448
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.0017745669997566438
+        },
+        "lidar.mask": {
+          "calls": 30,
+          "wall_s": 0.7377666679994945
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 2.562152064000202
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.5499177929987127
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 4.573331009999492
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 7.094274404001226
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 5.4157681100000445
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.2677801370000452
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 1.7836633090005307
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 6.138997520999965
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.12154665699927136
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 4.205195485999866
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 30.277366091000005
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.035224316
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.373519766
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.0870804590000005
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 38.728142737000006
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 11.241714229000081,
+      "warmup_s": 1.0
+    },
+    {
+      "order": 10,
+      "variant": "reference",
+      "start_s": 72.652,
+      "end_s": 75.652,
+      "sim_s": 3.0,
+      "wall_s": 51.79760040099973,
+      "rtf": 0.05791774091415436,
+      "distance_m": 2.270442930512068,
+      "displacement_m": 2.2703827326144195,
+      "pose_count": 1402,
+      "rolls": 0,
+      "surface_updates": 15,
+      "stages": {
+        "terrain.sync": {
+          "calls": 1240,
+          "wall_s": 0.18263638598909893
+        },
+        "terrain.build": {
+          "calls": 16,
+          "wall_s": 7.112762252999346
+        },
+        "terrain.refresh": {
+          "calls": 16,
+          "wall_s": 8.169082690998948
+        },
+        "lidar.mask": {
+          "calls": 30,
+          "wall_s": 0.7107219010003973
+        },
+        "photo.scene": {
+          "calls": 6,
+          "wall_s": 2.587149642999975
+        },
+        "photo.rocks": {
+          "calls": 6,
+          "wall_s": 0.000584524998885172
+        },
+        "photo.lidar": {
+          "calls": 6,
+          "wall_s": 1.760195230998761
+        },
+        "photo.primary": {
+          "calls": 12,
+          "wall_s": 1.5213577569993504
+        },
+        "photo.materials": {
+          "calls": 12,
+          "wall_s": 7.34985924999819
+        },
+        "photo.shadows": {
+          "calls": 12,
+          "wall_s": 1.1942156660015826
+        },
+        "photo.shading": {
+          "calls": 12,
+          "wall_s": 0.6152360910000425
+        },
+        "photo.camera.stereo_left": {
+          "calls": 6,
+          "wall_s": 6.172133004001807
+        },
+        "photo.publish": {
+          "calls": 12,
+          "wall_s": 0.0342126300020027
+        },
+        "photo.camera.stereo_right": {
+          "calls": 6,
+          "wall_s": 4.7404357809982685
+        },
+        "server": {
+          "calls": 3000,
+          "wall_s": 33.214431126
+        },
+        "rocker": {
+          "calls": 3000,
+          "wall_s": 0.04837149600000002
+        },
+        "soil": {
+          "calls": 3000,
+          "wall_s": 2.605817185000002
+        },
+        "soil.contact": {
+          "calls": 18000,
+          "wall_s": 2.1574668030000006
+        },
+        "native.render": {
+          "calls": 30,
+          "wall_s": 41.151259625
+        }
+      },
+      "rates": {
+        "native.os1": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_left": {
+          "count": 30,
+          "target_hz": 10
+        },
+        "native.stereo_right": {
+          "count": 31,
+          "target_hz": 10
+        },
+        "photo.os1": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_left": {
+          "count": 6,
+          "target_hz": 2.0
+        },
+        "photo.stereo_right": {
+          "count": 6,
+          "target_hz": 2.0
+        }
+      },
+      "warnings": [],
+      "soil": "scm",
+      "profile": "full",
+      "renderer": "NumPy",
+      "setup_s": 13.08635303400024,
+      "warmup_s": 1.0
+    }
+  ],
+  "replay": {
+    "method": "Isolated Scene.update at origin with fast Mons Mouton terrain. Replay the first drive's recorded 2 cm SCM cells in chronological order with separate surface histories, switching the first writer on each update. File comparison is outside the timer. Every OBJ matched byte for byte.",
+    "updates": [
+      {
+        "snapshot": "0000090.8900.bin",
+        "cell_count": 2944,
+        "python_ms": 336.02680300009524,
+        "native_ms": 105.67685399973925,
+        "bytes": 4581577,
+        "files": 72
+      },
+      {
+        "snapshot": "0000091.0900.bin",
+        "cell_count": 3712,
+        "native_ms": 50.64616000026945,
+        "python_ms": 150.44200200009072,
+        "bytes": 2107819,
+        "files": 12
+      },
+      {
+        "snapshot": "0000091.2900.bin",
+        "cell_count": 4480,
+        "python_ms": 209.09555300022475,
+        "native_ms": 58.501247000094736,
+        "bytes": 2539390,
+        "files": 14
+      },
+      {
+        "snapshot": "0000091.4910.bin",
+        "cell_count": 5152,
+        "native_ms": 76.2865330002569,
+        "python_ms": 263.17100000005667,
+        "bytes": 2682620,
+        "files": 18
+      },
+      {
+        "snapshot": "0000091.6910.bin",
+        "cell_count": 5377,
+        "python_ms": 182.0691389998501,
+        "native_ms": 347.47484200033796,
+        "bytes": 2788382,
+        "files": 18
+      },
+      {
+        "snapshot": "0000091.8910.bin",
+        "cell_count": 5642,
+        "native_ms": 163.6269949999587,
+        "python_ms": 285.39150799997515,
+        "bytes": 2914266,
+        "files": 18
+      },
+      {
+        "snapshot": "0000092.0920.bin",
+        "cell_count": 5906,
+        "python_ms": 155.742643999929,
+        "native_ms": 57.57560200027001,
+        "bytes": 2070896,
+        "files": 12
+      },
+      {
+        "snapshot": "0000092.2920.bin",
+        "cell_count": 6169,
+        "native_ms": 62.91585799999666,
+        "python_ms": 156.75594799995451,
+        "bytes": 2171344,
+        "files": 12
+      },
+      {
+        "snapshot": "0000092.4920.bin",
+        "cell_count": 6433,
+        "python_ms": 173.1272000001809,
+        "native_ms": 71.61435999978494,
+        "bytes": 2288472,
+        "files": 12
+      },
+      {
+        "snapshot": "0000092.6930.bin",
+        "cell_count": 6694,
+        "native_ms": 84.47500200009017,
+        "python_ms": 131.23047799990673,
+        "bytes": 2404980,
+        "files": 12
+      },
+      {
+        "snapshot": "0000092.8930.bin",
+        "cell_count": 6968,
+        "python_ms": 161.44948800001657,
+        "native_ms": 66.02643099995475,
+        "bytes": 2521312,
+        "files": 12
+      },
+      {
+        "snapshot": "0000093.0930.bin",
+        "cell_count": 7255,
+        "native_ms": 89.51095400016129,
+        "python_ms": 198.24022700004207,
+        "bytes": 2652726,
+        "files": 12
+      },
+      {
+        "snapshot": "0000093.2930.bin",
+        "cell_count": 7524,
+        "python_ms": 642.740657000104,
+        "native_ms": 111.77425500000027,
+        "bytes": 2780211,
+        "files": 12
+      },
+      {
+        "snapshot": "0000093.4940.bin",
+        "cell_count": 7790,
+        "native_ms": 89.82774700007212,
+        "python_ms": 265.8134210000753,
+        "bytes": 2902694,
+        "files": 12
+      },
+      {
+        "snapshot": "0000093.6940.bin",
+        "cell_count": 8041,
+        "python_ms": 202.4865530001989,
+        "native_ms": 60.45503600034863,
+        "bytes": 3018279,
+        "files": 12
+      }
+    ]
+  },
+  "shading": {
+    "processor": "AMD EPYC 9V74 80-Core Processor",
+    "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)",
+    "vendor": "Mesa",
+    "gl_version": "4.5 (Core Profile) Mesa 25.0.7-2+deb13u1",
+    "software_renderer": true,
+    "python": "3.12.16",
+    "numpy": "2.6.0",
+    "moderngl": "5.13.0",
+    "samples": 65536,
+    "seed": 42,
+    "repeat": 9,
+    "description": "Median shading milliseconds. GL total includes host packing, upload, compute and readback. Separate synchronized stage medians are nonadditive. Excludes Embree and Gazebo.",
+    "models": {
+      "lambert": {
+        "cpu_ms": 12.560812,
+        "gl_total_ms": 4.536569,
+        "cpu_over_gl": 2.7688,
+        "stages_ms": {
+          "pack": 2.297732,
+          "upload": 0.445803,
+          "dispatch": 2.192348,
+          "readback": 0.04757
+        },
+        "max_abs_if": 1.3451536905184636e-08,
+        "rms_if": 2.2417675369799504e-09
+      },
+      "lommel_seeliger": {
+        "cpu_ms": 9.458983,
+        "gl_total_ms": 5.982621,
+        "cpu_over_gl": 1.5811,
+        "stages_ms": {
+          "pack": 3.304591,
+          "upload": 0.666335,
+          "dispatch": 5.2272,
+          "readback": 0.062071
+        },
+        "max_abs_if": 3.6347062096209193e-07,
+        "rms_if": 8.572549193433839e-09
+      },
+      "lroc4": {
+        "cpu_ms": 9.830977,
+        "gl_total_ms": 3.660627,
+        "cpu_over_gl": 2.6856,
+        "stages_ms": {
+          "pack": 1.558111,
+          "upload": 0.239641,
+          "dispatch": 0.996889,
+          "readback": 0.043674
+        },
+        "max_abs_if": 1.7664311437182167e-07,
+        "rms_if": 3.439264480511913e-08
+      },
+      "lroc7": {
+        "cpu_ms": 10.596318,
+        "gl_total_ms": 4.206496,
+        "cpu_over_gl": 2.519,
+        "stages_ms": {
+          "pack": 1.387581,
+          "upload": 0.199683,
+          "dispatch": 1.358583,
+          "readback": 0.037024
+        },
+        "max_abs_if": 7.480988364616525e-07,
+        "rms_if": 7.857479378201515e-08
+      },
+      "shkuratov": {
+        "cpu_ms": 16.407352,
+        "gl_total_ms": 4.723592,
+        "cpu_over_gl": 3.4735,
+        "stages_ms": {
+          "pack": 1.39398,
+          "upload": 0.327849,
+          "dispatch": 1.05183,
+          "readback": 0.043033
+        },
+        "max_abs_if": 3.963341907775586e-06,
+        "rms_if": 3.058336057076794e-07
+      },
+      "hapke": {
+        "cpu_ms": 23.785204,
+        "gl_total_ms": 4.526991,
+        "cpu_over_gl": 5.2541,
+        "stages_ms": {
+          "pack": 1.151605,
+          "upload": 0.260721,
+          "dispatch": 2.766439,
+          "readback": 0.053939
+        },
+        "max_abs_if": 1.2943015736954777e-07,
+        "rms_if": 8.812195040857811e-09
+      }
+    }
+  }
+}

@@ -14,6 +14,8 @@ from typing import Callable
 
 import numpy as np
 
+from . import obj_writer
+
 
 def _generator(*keys):
     """Signed global cell indices, independent of visit order and hash salt."""
@@ -351,6 +353,8 @@ class Mesh:
         """Write indexed OBJ geometry with explicit unit normals and UVs."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        if obj_writer.write_native(path, self):
+            return path
         with path.open("w", encoding="ascii") as f:
             if (path.parent / "lunar.mtl").exists():
                 f.write("mtllib lunar.mtl\nusemtl ground\n")

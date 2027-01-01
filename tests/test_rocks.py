@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 
-from lunar_sim.render import RaySensors
+from lunar_sim.render import RaySensors, scan_rays
 from lunar_sim.rover import transform
 from lunar_sim.terrain import FIXED_DIAMETER, Level, LooseRock, RollingWindow, Terrain
 from lunar_sim.world import Config, Scene
@@ -158,6 +158,16 @@ def test_os1_recast_restores_displaced_stone(make_scene, tmp_path, monkeypatch):
     sensor.update_rocks({"loose_7": pose})
     after, _ = sensor.scan(head)
     assert before[64, 0] - after[64, 0] > 0.15
+
+    # The lidar distance-only path must agree with the full camera hit query,
+    # including occlusion by a moving rock and the native scan range limits.
+    mask = scene.rover.aperture()
+    profile = scene.rover.profile
+    actual_pose = sensor.pose("os1_rev8", head)
+    rays = scan_rays(profile)[mask] @ actual_pose[:3, :3].T
+    expected = sensor._query(np.broadcast_to(actual_pose[:3, 3], rays.shape), rays)["tfar"]
+    expected[(expected < profile["min_range_m"]) | (expected > profile["max_range_m"])] = np.nan
+    np.testing.assert_array_equal(after[mask], expected)
 
     meta = {"config": vars(scene.cfg), "dem_sources": scene.dem.sources}
     (tmp_path / "scene.json").write_text(json.dumps(meta, default=str))
