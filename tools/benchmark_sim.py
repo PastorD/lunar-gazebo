@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,7 +25,8 @@ from tools.performance_report import PROFILES, write_report
 SOILS = ("rigid", "bekker-wong", "scm")
 
 
-def options(argv):
+def options(argv: Sequence[str]) -> argparse.Namespace:
+    """Parse and validate the drive and benchmark settings."""
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
@@ -61,7 +63,8 @@ def options(argv):
     return a
 
 
-def schedule(a):
+def schedule(a: argparse.Namespace) -> Iterator[tuple[int, str, str]]:
+    """Yield the repeat, soil and sensor profile in alternating trial order."""
     # Reverse alternate rounds to reduce bias from machine warmup and thermal throttling.
     soils = SOILS if a.all_soils else (a.soil,)
     profiles = PROFILES if a.profile == "sweep" else (a.profile,)
@@ -71,8 +74,11 @@ def schedule(a):
             yield i + 1, soil, profile
 
 
-def machine_info():
-    def version(*command):
+def machine_info() -> dict[str, str | int | float | None]:
+    """Collect hardware, software and thread settings for the report."""
+
+    def version(*command: str) -> str:
+        """Read the first version line from a benchmark dependency."""
         try:
             r = subprocess.run(command, check=False, capture_output=True, text=True, timeout=10)
             if r.returncode == 0 and r.stdout.strip():
@@ -100,7 +106,7 @@ def machine_info():
     }
 
 
-def ogre_device(after):
+def ogre_device(after: float) -> str:
     """Report only a renderer logged during this benchmark."""
     log = Path(os.environ.get("GZ_HOMEDIR", Path.home())) / ".gz/rendering/ogre2.log"
     try:
@@ -114,7 +120,8 @@ def ogre_device(after):
     return "unknown"
 
 
-def drive(a, repeat, soil, profile, directory):
+def drive(a: argparse.Namespace, repeat: int, soil: str, profile: str, directory: Path) -> None:
+    """Measure a single live drive and save its pose history and timing data."""
     # A fresh interpreter owns the transport node and the server for exactly one trial.
     from lunar_sim.live import launch
 
@@ -133,9 +140,10 @@ def drive(a, repeat, soil, profile, directory):
             scene.enable_tracks()
         world = scene.build(benchmark_rtf=a.rtf_limit)
         shutil.copyfile(cfg.out / "scene.json", directory / "scene.json")
-        targets = {}
+        targets: dict[str, float] = {}
         if cfg.sensors:
-            hz = scene.rover.profile["rate_hz"]
+            assert scene.rover is not None
+            hz = float(scene.rover.profile["rate_hz"])
             targets = {"native." + name: hz for name in ("os1", *cfg.cameras)}
             if rate:
                 targets.update({"photo." + name: rate for name in ("os1", *cfg.cameras)})
@@ -151,6 +159,7 @@ def drive(a, repeat, soil, profile, directory):
             timing=timing,
         )
         data = timing.results(soil, targets)
+        assert timing.first is not None
         device = cfg.out / "renderer.txt"
         renderer = device.read_text().strip() if device.exists() else ("NumPy" if rate else "off")
         data.update(
@@ -168,7 +177,8 @@ def drive(a, repeat, soil, profile, directory):
         (directory / "trial.json").write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> None:
+    """Run trials in isolated processes and aggregate the measured results."""
     argv = sys.argv[1:] if argv is None else argv
     a = options(argv)
     out = a.out.resolve()

@@ -6,10 +6,11 @@ Uses the rover's 2 cm SCM grid and DejaVu Sans (fonts-dejavu-core on Ubuntu).
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image, ImageDraw, ImageFont
 
 
-def plot_tracks(path: Path, output: Path):
+def plot_tracks(path: Path, output: Path) -> None:
     """Plot permanent vertical depression at cell centres 2 ≤ x < 10 m."""
     rows = np.genfromtxt(path, names=True, delimiter=",", ndmin=1)
     strip = rows[(rows["x"] >= 2) & (rows["x"] < 10)]
@@ -25,12 +26,13 @@ def plot_tracks(path: Path, output: Path):
 
     # A linear palette with a rounded upper bound. Keep the 2 cm cells square
     # and draw the registration grid only where the terrain is undisturbed.
-    limit = 4 * int(np.ceil(depth.max() / 4))
+    limit = 4 * int(np.ceil(np.max(depth) / 4))
     stops = np.array(
         [[19, 26, 37], [46, 79, 125], [41, 145, 153], [150, 203, 140], [255, 222, 125]]
     )
 
-    def colors(values):
+    def colors(values: NDArray[np.float64]) -> NDArray[np.uint8]:
+        """Map wheel sinkage to the depth color scale."""
         channels = [np.interp(values, np.linspace(0, limit, len(stops)), c) for c in stops.T]
         return np.stack(channels, axis=-1).round().astype("uint8")
 
@@ -45,7 +47,15 @@ def plot_tracks(path: Path, output: Path):
     regular = ImageFont.truetype("DejaVuSans.ttf", 28)
     bold = ImageFont.truetype("DejaVuSans-Bold.ttf", 36)
 
-    def label(x, y, text, anchor="mm", font=regular, color="#d2d7de"):
+    def label(
+        x: int,
+        y: int,
+        text: str,
+        anchor: str = "mm",
+        font: ImageFont.FreeTypeFont = regular,
+        color: str = "#d2d7de",
+    ) -> None:
+        """Draw a text label at the requested anchor."""
         draw.text((x, y), text, fill=color, anchor=anchor, font=font)
 
     label(44, 44, "SCM   /   Permanent rut depth", "lm", bold, "#f3f1ec")

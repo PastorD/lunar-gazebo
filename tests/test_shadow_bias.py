@@ -12,7 +12,8 @@ from lunar_sim.terrain import Mesh
 from lunar_sim.world import Config
 
 
-def test_neighboring_rock_facet_blocks_grazing_sunlight():
+def test_neighboring_rock_facet_blocks_grazing_sunlight() -> None:
+    """Detect a millimetre-scale obstruction beside the camera hit."""
     # Pixel (589, 134) in the 640 x 360 left camera at 7.248 s. Keep the
     # original ENU coordinates so float32 ray precision matches the drive.
     eye = np.array([-5.4205692136, -0.2434378981, 1.2258074932])
@@ -36,7 +37,8 @@ def test_neighboring_rock_facet_blocks_grazing_sunlight():
         sun=SimpleNamespace(direction=sun),
     )
 
-    def radiance(with_neighbor):
+    def radiance(with_neighbor: bool) -> float:
+        """Measure the original hit with or without the adjacent occluder."""
         sensor = RaySensors(scene)
         if with_neighbor:
             # The adjacent triangle intercepts sunlight just 1.05 mm from
@@ -50,7 +52,7 @@ def test_neighboring_rock_facet_blocks_grazing_sunlight():
     assert radiance(True) == 0
 
 
-def ridge_scene(height, moving):
+def ridge_scene(height: float, moving: bool) -> RaySensors:
     """A low ridge 1 m sunward of a 10 cm high, flat rock face."""
     vertices = np.array(
         [
@@ -70,7 +72,8 @@ def ridge_scene(height, moving):
     return rock_sensor(surface, stone, moving)
 
 
-def rock_sensor(surface, stone, moving):
+def rock_sensor(surface: Mesh, stone: Mesh, moving: bool) -> RaySensors:
+    """Build a sensor with the same stone as fixed or moving geometry."""
     scene = SimpleNamespace(
         cfg=SimpleNamespace(yaw=0, seed=42, rock_shadows="facet"),
         spawn_z=0,
@@ -87,7 +90,8 @@ def rock_sensor(surface, stone, moving):
 
 
 @pytest.mark.parametrize("moving", [False, True])
-def test_distant_ridge_splits_one_rock_triangle(moving):
+def test_distant_ridge_splits_one_rock_triangle(moving: bool) -> None:
+    """Test a sloping shadow line at multiple points on one facet."""
     # At x=40 m a solar ray has risen 8 m. The sloping crest therefore
     # projects a shadow up to z=0.15+0.5*y on the vertical face at x=0.
     ridge = np.array([[40, -1, 7.65], [40, 1, 8.65], [40, 0, 0]])
@@ -111,7 +115,8 @@ def test_distant_ridge_splits_one_rock_triangle(moving):
         np.testing.assert_array_equal(values[model].reshape(y.shape) > 0, z > 0.15 + 0.5 * y)
 
 
-def sample(sensor, mode, count=1, x=0):
+def sample(sensor: RaySensors, mode: str, count: int = 1, x: float = 0) -> np.ndarray:
+    """Measure all reflectance models at a specified point on the rock."""
     sensor.scene.cfg.rock_shadows = mode
     valid, distance, values = sensor._samples(
         np.array([x, 0.0, 1.0]), np.array([[0.0, 0.0, -1.0]]), 64, MODELS, count
@@ -121,7 +126,8 @@ def sample(sensor, mode, count=1, x=0):
 
 
 @pytest.mark.parametrize("moving", [False, True])
-def test_shallow_shadow_exposed_tip_and_full_occlusion(moving):
+def test_shallow_shadow_exposed_tip_and_full_occlusion(moving: bool) -> None:
+    """Distinguish exposed rock tips from shadows projected onto the ground."""
     # At x=1 the ground ray is 20 cm high, and the rock ray is 30 cm high.
     # No shadow, shallow shadow and full shadow exercise both visibility tests.
     clear = ridge_scene(0.15, moving)
@@ -141,14 +147,16 @@ def test_shallow_shadow_exposed_tip_and_full_occlusion(moving):
         np.testing.assert_allclose(sample(shallow, "ground", x=-0.5), reference, rtol=1e-6)
 
 
-def test_partial_disk_samples_are_occluded_individually():
+def test_partial_disk_samples_are_occluded_individually() -> None:
+    """Integrate partial occlusion across the solar disk."""
     sensor = ridge_scene(0.2, False)
     tip = sample(sensor, "facet", 61)
     projected = sample(sensor, "ground", 61)
     assert np.all((projected > 0.35 * tip) & (projected < 0.65 * tip))
 
 
-def test_rock_shadow_selection():
+def test_rock_shadow_selection() -> None:
+    """Check CLI defaults and validation for the shadow projection mode."""
     assert parser().parse_args(["run"]).rock_shadows == Config.rock_shadows == "facet"
     assert parser().parse_args(["snapshot", "--rock-shadows", "ground"]).rock_shadows == "ground"
     with pytest.raises(ValueError, match="rock_shadows"):
@@ -156,7 +164,8 @@ def test_rock_shadow_selection():
 
 
 @pytest.mark.parametrize("moving", [False, True])
-def test_terrain_projection_is_independent_of_rock_self_shadow_offset(moving):
+def test_terrain_projection_is_independent_of_rock_self_shadow_offset(moving: bool) -> None:
+    """Resolve a distant shadow boundary despite a large world-space offset."""
     # A translated, sloping face needs a larger numerical normal offset than
     # one near the origin. A ridge 10 m away should still split two samples
     # only 0.2 mm apart vertically. Its crest is 2.1 m and dz/dx = 0.2.

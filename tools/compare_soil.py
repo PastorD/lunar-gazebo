@@ -5,15 +5,17 @@ import csv
 import json
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 MODES = ("rigid", "bekker-wong", "scm")
 START, END = 2, 10  # World x in metres, after launch and before the final wheel positions
 DURATION = 18
 
 
-def first_crossing(t, x, target):
+def first_crossing(t: NDArray[np.float64], x: NDArray[np.float64], target: float) -> float:
     """Time at the first positive crossing, even if the rover later backs up."""
     hits = np.flatnonzero((x[:-1] < target) & (x[1:] >= target))
     if not len(hits):
@@ -22,7 +24,8 @@ def first_crossing(t, x, target):
     return float(np.interp(target, x[i : i + 2], t[i : i + 2]))
 
 
-def motion(path):
+def motion(path: Path) -> dict[str, Any]:
+    """Interpolate the traverse and measure speed across the shared test sector."""
     t, x, y = np.loadtxt(path, delimiter=",", skiprows=1, usecols=(0, 1, 2), unpack=True)
     if (
         not np.isfinite([t, x, y]).all()
@@ -45,9 +48,9 @@ def motion(path):
     }
 
 
-def reactions(path, start, end):
+def reactions(path: Path, start: float, end: float) -> dict[str, float]:
     """Summarize complete six-wheel samples while the base traverses the sector."""
-    frames = defaultdict(dict)
+    frames: defaultdict[float, dict[str, tuple[float, float]]] = defaultdict(dict)
     with path.open() as f:
         for row in csv.DictReader(f):
             t = float(row["time_s"])
@@ -76,7 +79,8 @@ def reactions(path, start, end):
     }
 
 
-def tracks(path):
+def tracks(path: Path) -> dict[str, float]:
+    """Compute residual track depth statistics in millimetres over the test sector."""
     x, y, depth = np.loadtxt(path, skiprows=1, delimiter=",", unpack=True)
     if not np.isfinite([x, y, depth]).all() or np.any(depth <= 0):
         raise ValueError(f"Expected finite, positive permanent depths in {path}")
@@ -91,8 +95,9 @@ def tracks(path):
     }
 
 
-def compare(root):
-    results = {"sector_m": [START, END], "models": {}}
+def compare(root: Path) -> dict[str, Any]:
+    """Verify matching terrain and configuration, then compare the three soil runs."""
+    results: dict[str, Any] = {"sector_m": [START, END], "models": {}}
     for mode in MODES:
         folder = root / mode
         scene = json.loads((folder / "scene.json").read_text())

@@ -3,9 +3,11 @@
 import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Never
 
 import numpy as np
 import pytest
+from numpy.typing import ArrayLike
 
 from lunar_sim import cli
 from lunar_sim.mounts import cameras_for, mount_for
@@ -30,14 +32,18 @@ SCOUT = Path(__file__).parents[1] / "examples/scout.urdf"
         "build --robot a.urdf --spawn-height nan",
     ],
 )
-def test_bad_flags_are_rejected_before_fetching_dem(monkeypatch, command):
+def test_bad_flags_are_rejected_before_fetching_dem(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """Fail conflicting world and rover arguments during CLI parsing."""
     monkeypatch.setattr("sys.argv", ["lunar", *command.split()])
     with pytest.raises(SystemExit) as exc:
         cli.main()
     assert exc.value.code == 2
 
 
-def test_camera_uses_moving_ancestor_and_fixed_offsets(tmp_path):
+def test_camera_uses_moving_ancestor_and_fixed_offsets(tmp_path: Path) -> None:
+    """Compose the turret rotation with the camera housing and sensor offsets."""
     path = tmp_path / "camera.urdf"
     path.write_text("""<robot name="turntable">
       <link name="body"/><link name="turret"/><link name="housing"/>
@@ -58,17 +64,45 @@ def test_camera_uses_moving_ancestor_and_fixed_offsets(tmp_path):
     assert cam.mount.world(base, {}) is None
     links = {"turret": transform([0, 0, 1], [0, 0, np.pi / 2])}
     pose = cam.mount.world(base, links)
+    assert pose is not None
     np.testing.assert_allclose(pose[:3, 3], [4, 5.3, 7])
     np.testing.assert_allclose(pose[:3, 0], [0, 0, -1], atol=1e-10)
-    np.testing.assert_allclose(mount_for(robot, "housing").world(base, links)[:3, 3], [4, 5.2, 7])
+    housing = mount_for(robot, "housing").world(base, links)
+    assert housing is not None
+    np.testing.assert_allclose(housing[:3, 3], [4, 5.2, 7])
 
 
-def test_custom_and_empty_modes_do_not_require_demo(tmp_path, monkeypatch):
-    def no_demo():
+def test_custom_and_empty_modes_do_not_require_demo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Build custom and empty scenes without constructing the example rover."""
+
+    def no_demo() -> Never:
+        """Fail if scene construction tries to instantiate the built-in rover."""
         pytest.fail("Custom worlds must not instantiate the example rover")
 
     monkeypatch.setattr("lunar_sim.world.Rover", no_demo)
-    flat = lambda x, y: np.zeros(np.broadcast(x, y).shape)
+
+    class FlatDEM:
+        """Supply a level surface without any DEM downloads."""
+
+        product = "flat"
+        site = None
+        datum = 0.0
+        sources = ()
+
+        def __call__(self, x: ArrayLike, y: ArrayLike) -> np.ndarray:
+            """Return zero elevation at all coordinates."""
+            return np.zeros(np.broadcast(x, y).shape)
+
+        def horizon(
+            self, azimuth: ArrayLike, radius: float
+        ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            """Place a level horizon at the requested range."""
+            angles = np.zeros_like(np.atleast_1d(azimuth), dtype=float)
+            return angles, angles + radius, np.ones_like(angles, dtype=bool)
+
+    flat = FlatDEM()
     scene = Scene(Config(out=tmp_path, robot=SCOUT, spawn_height=0.5), dem=flat)
     assert scene.spawn_z == 0.5 and scene.tracked_model == "scout"
     assert scene.cameras["bow_camera"].frame == "bow_optical_frame"
@@ -83,7 +117,8 @@ def test_custom_and_empty_modes_do_not_require_demo(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("LUNAR_DEM_CACHE"), reason="requires cached Mons Mouton DEM")
-def test_mouton_custom_scm_and_camera(tmp_path):
+def test_mouton_custom_scm_and_camera(tmp_path: Path) -> None:
+    """Check Scout placement, soil export and a 4:3 camera image at Mouton."""
     scene = Scene(
         Config(
             cache=Path(os.environ["LUNAR_DEM_CACHE"]),
@@ -105,6 +140,7 @@ def test_mouton_custom_scm_and_camera(tmp_path):
     assert camera.topic == "/scout/front/image"
     base = transform([0, 0, scene.spawn_z], [0, 0, 0])
     pose = camera.mount.world(base, {})
+    assert pose is not None
     np.testing.assert_allclose(pose[:3, 3], [0.65, 0, 0.39], atol=1e-7)
     rays = RaySensors(scene)
     try:

@@ -31,7 +31,7 @@ Gold dots mark the defaults for `lunar run`. Select the diagram to see it at ful
 | [03 · Gazebo core](docs/images/module-core.svg) | [Drive the rover and compare the two sensor paths](#run) |
 | [04 · Lunar photometry](docs/images/module-photometry.svg) | [Trace a light ray and compare six reflectance laws](docs/photometry.md#choosing-a-model) |
 | [05 · Terramechanics](docs/images/module-soil.svg) | [Compare wheel support and rut formation across three contact models](docs/soil.md) |
-| [06 · Offline trajectory collection](docs/images/module-collector.svg) | [Plan around hazards and record an MCAP bag for each path](#collect-random-trajectories-and-ros-2-bags) |
+| [06 · ROS 2 trajectory collection](docs/images/module-collector.svg) | [Plan around hazards and record an MCAP bag for each path](#collect-random-trajectories-and-ros-2-bags) |
 
 ## Choose a starting point
 
@@ -78,7 +78,7 @@ For a local build run `docker build --build-arg ROS_DISTRO=lyrical -t lunar:lyri
 
 ## Install on Ubuntu 24.04 x86-64
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). For a reproducible installation, clone the release with `git clone --branch v0.3.0 https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and enable the [Gazebo Jetty apt repository](https://gazebosim.org/docs/jetty/install_ubuntu/). Clone the current sources with `git clone https://github.com/PastorD/lunar-gazebo.git`. Run the following commands from the repository root. Ubuntu's Python 3.12 matches the Jetty and ROS 2 Jazzy binary bindings. The project includes a lockfile and uses uv for dependencies, scripts and tests.
 
 ```bash
 sudo apt update
@@ -120,18 +120,20 @@ ros2 launch lunar_gazebo simulation.launch.py robot:="$(ros2 pkg prefix --share 
 
 For an existing robot launch stack, use `ros2 launch lunar_gazebo world.launch.py follow:=scout` or `uv run --locked lunar run --world-only --follow scout`, then spawn your model in world `lunar`. Without a follow target the terrain stays centered at the origin. World-only mode uses rigid ground. See the [integration guide](docs/ros2.md#robot-description-and-wheel-contact) for Xacro arguments, wheel overrides, camera outputs and ROS commands.
 
-Omit `--robot` and `--world-only` for the six-wheel reference rover. The snapshot, benchmark, offline collection and rover-specific examples below use its camera, OS1 and drivetrain layout.
+Omit `--robot` and `--world-only` for the six-wheel reference rover. The snapshot, benchmark, trajectory collection and rover-specific examples below use its camera, OS1 and drivetrain layout.
 
 ## Collect random trajectories and ROS 2 bags
 
-[![The offline planner avoids five obstacles on a 100 m chord, then replays motion to record sensors and a ROS 2 bag.](docs/images/module-collector.svg)](docs/images/module-collector.svg)
+[![The route planner avoids five obstacles on a 100 m chord, then replays motion to record sensors and a ROS 2 bag.](docs/images/module-collector.svg)](docs/images/module-collector.svg)
 
 The diagram uses a level test field with fixed obstacles to isolate the planner. Its 100 m waypoint separation yields a 105.23 m path. The default campaign samples random pairs on lunar terrain.
 
-Run from the checkout with uv. The default [configuration](https://github.com/PastorD/lunar-gazebo/blob/main/configs/trajectories.toml) requests 30 independent traverses within 240 × 240 m at Mons Mouton. The first run downloads and checks the elevation grids. Allow about 1.4 GB of output at the default sensor rates. Each worker builds its own ray scene, so start with one worker on memory-limited machines.
+Use the [installed ROS 2 command](docs/ros2.md#collect-a-ros-2-trajectory) or run from the checkout with uv and the same Python version as ROS. Recording requires a sourced ROS 2 environment with `ros2bag`, the MCAP storage plugin and message packages. Planning alone works without ROS. The default [configuration](https://github.com/PastorD/lunar-gazebo/blob/main/configs/trajectories.toml) requests 30 independent traverses within 240 × 240 m at Mons Mouton. The first run downloads and checks the elevation grids. Recording follows the simulated sample cadence. Rendering can add wall time. Each worker builds its own ray scene and uses a separate DDS domain starting at `ROS_DOMAIN_ID` (default 0). Pick unused consecutive domains. Start with one worker on memory-limited machines.
 
 ```bash
-uv run --locked lunar-collect --config configs/trajectories.toml --workers 4 --out output/survey
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=42 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+uv run --locked --python /usr/bin/python3 lunar-collect --config configs/trajectories.toml --out output/survey
 # Preview a different area and range of waypoint distances without recording
 uv run --locked lunar-collect --area-m -90 -80 90 80 --min-distance-m 40 \
   --max-distance-m 85 --count 10 --waypoint-seed 7 --out output/example --plan-only
@@ -141,11 +143,11 @@ Open `output/survey/report.html` in a browser. Select any line or table entry fo
 
 - Set `area_m` to west, south, east and north in local metres relative to `site`. `min_distance_m` and `max_distance_m` bound straight-line separation. Set both to 100 for exactly 100 m between waypoints. The actual path can be longer. The report sums horizontal lengths and excludes transfers between independent runs.
 - The planner draws a distance and bearing, then samples a start that fits both endpoints. It searches lateral offsets with steering and grade penalties, fits a cubic spline and rechecks it at intervals of at most 2.5 cm. It rejects invalid pairs up to `max_attempts`. A 1.94 m radius footprint must clear fixed rocks ≥ 0.25 m and craters ≥ 2.5 m in diameter by another 0.15 m. The minimum turning radius is 6 m. The default 25° slope limit uses smoothed terrain at the centreline. These geometric checks cannot establish traction or stability.
-- Each `route_NNN/bag` is an indexed, Zstd-compressed ROS 2 MCAP with CDR messages. Motion, joint states, ideal lunar IMU, odometry, TF and clock run at 20 Hz. Static TF is latched. The Hapke left camera (224 × 126 mono8 with CameraInfo) and masked OS1 (128 × 1024 organized XYZ) sample at 1 Hz each. Set `camera_hz` and `lidar_hz` to divisors of `motion_hz` for higher rates.
+- The collector runs `ros2 bag record --use-sim-time -s mcap --storage-preset-profile zstd_fast` with an explicit topic list. It verifies all nine topic counts and the final simulation time before accepting each `route_NNN/bag`. Motion, joint states, ideal lunar IMU, odometry, TF and clock run at 20 Hz. Static TF is latched. The Hapke left camera (224 × 126 mono8 with CameraInfo) and masked OS1 (128 × 1024 organized XYZ) sample at 1 Hz each. Set `camera_hz` and `lidar_hz` to divisors of `motion_hz` for higher rates.
 - For night recordings at Mons Mouton, set `hour = 0`, `season_deg = 90` and `headlights = true` in the TOML file. The default `camera_mount = "chassis"` records the front left view with its matching optical transform.
-- Collection runs offline. It fits the articulated rover to the terrain along each accepted path and ray traces both sensors in the generated scene. It prescribes motion, keeps rocks stationary and omits slip, impacts, soil forces and sensor noise. Use a Gazebo drive for contact dynamics.
+- The kinematic publisher fits the articulated rover to the terrain along each accepted path and ray traces both sensors in the generated scene. It prescribes motion, keeps rocks stationary and omits slip, impacts, soil forces and sensor noise. Use a Gazebo drive for contact dynamics.
 
-With ROS 2 Jazzy and the MCAP storage plugin installed, inspect and replay one route at a time. Each episode starts at time zero and already contains `/clock`. Set consumers to `use_sim_time:=true` and leave the player's extra clock disabled.
+Inspect and replay one route at a time. Each episode starts at 1 ns so ROS time is initialized. The bag includes `/clock`. Use message headers for exact sampling times because the recorder timestamps messages on receipt. Set consumers to `use_sim_time:=true` and leave the player's extra clock disabled.
 
 ```bash
 ros2 bag info output/survey/route_001/bag
@@ -221,6 +223,8 @@ The benchmark identifies the device, includes data transfer, reports numerical d
 ### Benchmark a moving simulation
 
 Build the release plugin above after updating the checkout. Run this from the repository root on the computer you want to measure. Keep other workloads idle and use the same DEM cache, seed, camera settings and power mode when comparing computers.
+
+The CMake build accelerates route search for waypoint separations up to 100 m. Longer routes use NumPy because timing gains varied. See the [paired route benchmarks](https://github.com/PastorD/lunar-gazebo/blob/main/docs/performance.md).
 
 The standard CMake build includes a C++ terrain mesh writer. Python-only installations retain the Python writer. The benchmark records the selection in `machine.obj_writer`. Set `LUNAR_OBJ_WRITER=python` or `LUNAR_OBJ_WRITER=native` to compare them. See [measurements for terrain, cameras and lidar](docs/validation.md#where-native-code-helps) for the full drive and matched-input tests.
 
@@ -323,6 +327,15 @@ uv run --locked python -m http.server 8000 --directory build/site --bind 127.0.0
 ```
 
 To render the gallery inputs from the DEMs, run `uv run --locked python -m tools.gallery` before building the site. Open [the local gallery](http://127.0.0.1:8000/) or open `build/site/index.html` offline. CI checks the gallery images, links and numerical results. The [simulator workflow](.github/workflows/ci.yml) runs CPU and shader tests, downloads verified DEMs and exercises Jetty through ROS 2. Its optional hardware benchmark targets a registered Linux runner labeled `gpu` on a manual main-branch run.
+
+Check Python changes from the project root. Ruff checks function annotations and public docstrings, while ty checks how the types are used. The ROS recording tests run in a sourced ROS 2 environment with the DEM cache populated. Disable pytest plugin autoload to keep unrelated system ROS test plugins out of the uv environment.
+
+```bash
+uv run --locked ruff format --check .
+uv run --locked ruff check .
+uv run --locked ty check
+uv run --locked python -m pytest --disable-plugin-autoload -q
+```
 
 The [coverage report](https://github.com/PastorD/lunar-gazebo/blob/badges/coverage.md) measures Python lines in `lunar_sim` exercised by the `models` job. Gazebo integration tests, C++ plugins and browser code are outside this percentage. To reproduce it locally, run `uv run --locked coverage run --source=lunar_sim -m pytest` followed by `uv run --locked coverage report --precision=2` with `LUNAR_DEM_CACHE` unset.
 

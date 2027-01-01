@@ -4,12 +4,14 @@ import csv
 import signal
 import subprocess
 import time
+from pathlib import Path
 from statistics import mean
 
 from tools.ci_smoke import ROOT, argv
 
 
-def verify(out):
+def verify(out: Path) -> None:
+    """Check Scout travel and sustained wheel loads across a terrain update."""
     with (out / "motion.csv").open() as f:
         rows = list(csv.DictReader(f))
     end = rows[-1]
@@ -19,7 +21,7 @@ def verify(out):
 
     # Check sustained support after settling. The sum should be close to the
     # full lunar weight, even after the contact height grid has been replaced.
-    forces = {}
+    forces: dict[str, dict[str, float]] = {}
     with (out / "forces.csv").open() as f:
         for row in csv.DictReader(f):
             if float(row["time_s"]) >= 2:
@@ -32,7 +34,8 @@ def verify(out):
     print(f"Scout traveled {travel:.2f} m, mean SCM load {load:.2f} N", end, flush=True)
 
 
-def main():
+def main() -> None:
+    """Publish Scout velocity commands during a headless SCM drive."""
     # The live adapter adds the system Jetty bindings to the uv interpreter.
     from lunar_sim.live import Node  # isort: split
     from gz.msgs.twist_pb2 import Twist

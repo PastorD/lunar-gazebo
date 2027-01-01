@@ -1,10 +1,13 @@
 """EGL compute path for direct solar I/F. One OpenGL context per render thread."""
 
+from __future__ import annotations
+
 from threading import get_ident
 from time import perf_counter_ns
 
 import moderngl
 import numpy as np
+from numpy.typing import ArrayLike
 
 from .photometry import MODELS, HapkeParameters, ShkuratovParameters
 
@@ -134,7 +137,7 @@ void main() {
 """
 
 
-def software_renderer(name):
+def software_renderer(name: str) -> bool:
     """Recognize common CPU rasterizers even when GL_VENDOR reports Mesa."""
     return any(
         s in name.lower()
@@ -151,7 +154,9 @@ def software_renderer(name):
     )
 
 
-def _coefficients(model, p):
+def _coefficients(
+    model: str, p: HapkeParameters | ShkuratovParameters | None
+) -> tuple[tuple[float, ...], tuple[float, ...]]:
     if model not in MODELS:
         raise ValueError(f"Unknown model {model!r}, expected one of {MODELS}")
     if model == "hapke" and (p is None or isinstance(p, HapkeParameters)):
@@ -165,7 +170,9 @@ def _coefficients(model, p):
     return (0.0,) * 4, (0.0,) * 2
 
 
-def _pack(normals, sun, view, albedo, visibility):
+def _pack(
+    normals: ArrayLike, sun: ArrayLike, view: ArrayLike, albedo: ArrayLike, visibility: ArrayLike
+) -> tuple[np.ndarray, tuple[int, ...]]:
     n, s, v = (np.asarray(x) for x in (normals, sun, view))
     if any(x.ndim == 0 or x.shape[-1] != 3 for x in (n, s, v)):
         raise ValueError("Expected a direction with shape (..., 3)")
@@ -182,10 +189,10 @@ def _pack(normals, sun, view, albedo, visibility):
 class GPUPhotometry:
     """Reusable, thread-affine OpenGL 4.3 compute evaluator with float32 I/O."""
 
-    def __init__(self, require_hardware=True):
+    def __init__(self, require_hardware: bool = True) -> None:
         self._owner = get_ident()
         try:
-            self._ctx = moderngl.create_standalone_context(require=430, backend="egl")
+            self._ctx = moderngl.create_standalone_context(require=430, backend="egl")  # ty: ignore[invalid-argument-type]  # ModernGL types each context keyword as a dict.
         except Exception as exc:
             raise RuntimeError(
                 f"OpenGL 4.3 via EGL is unavailable. Check your driver or use --backend cpu. {exc}"
@@ -207,20 +214,21 @@ class GPUPhotometry:
             self.close()
             raise
 
-    def _check(self):
+    def _check(self) -> None:
         if self._ctx is None:
             raise RuntimeError("Photometry context is closed")
         if get_ident() != self._owner:
             raise RuntimeError("Use the photometry context on the thread that created it")
 
-    def __enter__(self):
+    def __enter__(self) -> GPUPhotometry:
         self._check()
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def close(self):
+    def close(self) -> None:
+        """Release the shader and its buffers on the owning thread."""
         if self._ctx is not None:
             self._check()
             with self._ctx:
@@ -232,7 +240,8 @@ class GPUPhotometry:
             self._ctx.release()
             self._ctx = None
 
-    def _reserve(self, count):
+    def _reserve(self, count: int) -> None:
+        assert self._ctx is not None
         if self._capacity < count:
             if self._capacity:
                 self._input.release()
@@ -243,29 +252,29 @@ class GPUPhotometry:
 
     def shade(
         self,
-        normals,
-        sun,
-        view,
-        model="hapke",
+        normals: ArrayLike,
+        sun: ArrayLike,
+        view: ArrayLike,
+        model: str = "hapke",
         *,
-        relative_albedo=1.0,
-        visibility=1.0,
-        parameters=None,
-    ):
+        relative_albedo: ArrayLike = 1.0,
+        visibility: ArrayLike = 1.0,
+        parameters: HapkeParameters | ShkuratovParameters | None = None,
+    ) -> np.ndarray:
         """Apply the same model conventions and broadcasting as photometry.shade."""
         return self._run(normals, sun, view, model, relative_albedo, visibility, parameters, None)
 
     def profile(
         self,
-        normals,
-        sun,
-        view,
-        model="hapke",
+        normals: ArrayLike,
+        sun: ArrayLike,
+        view: ArrayLike,
+        model: str = "hapke",
         *,
-        relative_albedo=1.0,
-        visibility=1.0,
-        parameters=None,
-    ):
+        relative_albedo: ArrayLike = 1.0,
+        visibility: ArrayLike = 1.0,
+        parameters: HapkeParameters | ShkuratovParameters | None = None,
+    ) -> tuple[np.ndarray, dict[str, float]]:
         """Return I/F and milliseconds for separately synchronized benchmark stages."""
         stages = {"pack": 0.0, "upload": 0.0, "dispatch": 0.0, "readback": 0.0}
         values = self._run(
@@ -273,7 +282,17 @@ class GPUPhotometry:
         )
         return values, stages
 
-    def _run(self, normals, sun, view, model, albedo, visibility, parameters, stages):
+    def _run(
+        self,
+        normals: ArrayLike,
+        sun: ArrayLike,
+        view: ArrayLike,
+        model: str,
+        albedo: ArrayLike,
+        visibility: ArrayLike,
+        parameters: HapkeParameters | ShkuratovParameters | None,
+        stages: dict[str, float] | None,
+    ) -> np.ndarray:
         self._check()
         start = perf_counter_ns()
         coefficients = _coefficients(model, parameters)
@@ -283,13 +302,14 @@ class GPUPhotometry:
             stages["pack"] = (perf_counter_ns() - start) * 1e-6
         if not len(data):
             return values.reshape(shape)
+        assert self._ctx is not None and self._shader is not None
         with self._ctx:
             self._reserve(min(self._limit, len(data)))
             self._input.bind_to_storage_buffer(0)
             self._output.bind_to_storage_buffer(1)
             shader = self._shader
             shader["model"].value = MODELS.index(model)
-            shader["coeff"].value, shader["extra"].value = coefficients
+            shader["coeff"].value, shader["extra"].value = coefficients  # ty: ignore[invalid-assignment]  # GL vector uniforms accept tuples.
             for offset in range(0, len(data), self._limit):
                 chunk = data[offset : offset + self._limit]
                 if stages is not None:

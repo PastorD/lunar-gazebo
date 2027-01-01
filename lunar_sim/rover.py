@@ -1,13 +1,36 @@
 """Generate a self-contained six-wheel rover, sensor frames and Gazebo controllers."""
 
+from __future__ import annotations
+
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable, Sequence
 from copy import deepcopy
 from math import atan2, hypot, pi, radians
+from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy.spatial.transform import Rotation
 
 from . import lights
+
+Vector = Sequence[float] | np.ndarray
+
+
+class LidarProfile(TypedDict):
+    """Beam grid, measurement range and physical OS1 mounting parameters."""
+
+    frame: str
+    channels: int
+    columns: int
+    rate_hz: float
+    vertical_min_deg: float
+    vertical_max_deg: float
+    min_range_m: float
+    max_range_m: float
+    mount_pitch_down_deg: float
+
 
 CAMERAS = ("stereo_left", "stereo_right", "dashcam_left", "dashcam_right")
 Z = (0, 0, 0)
@@ -27,22 +50,32 @@ COLORS = {
 }
 
 
-def transform(xyz, rpy):
+def transform(xyz: ArrayLike, rpy: ArrayLike) -> np.ndarray:
+    """Construct a homogeneous transform from XYZ and roll, pitch and yaw."""
     t = np.eye(4)
     t[:3, :3] = Rotation.from_euler("xyz", rpy).as_matrix()
     t[:3, 3] = xyz
     return t
 
 
-def vec(seq):
+def vec(seq: Iterable[object]) -> str:
+    """Format space-separated coordinates for URDF or SDF."""
     return " ".join(map(str, seq))
 
 
-def tag(parent, kind, value):
+def tag(parent: ET.Element, kind: str, value: object) -> None:
+    """Append a child element with a scalar text value."""
     ET.SubElement(parent, kind).text = str(value)
 
 
-def solid(link, color, xyz, dimensions, rpy=Z, collision=False):
+def solid(
+    link: ET.Element,
+    color: str,
+    xyz: Vector,
+    dimensions: Sequence[float],
+    rpy: Vector = Z,
+    collision: bool = False,
+) -> None:
     """Both visual and collision geometry are primitive shapes in link coordinates."""
     for name in ("visual", "collision") if collision else ("visual",):
         part = ET.SubElement(link, name)
@@ -56,14 +89,17 @@ def solid(link, color, xyz, dimensions, rpy=Z, collision=False):
             ET.SubElement(part, "material", name=color)
 
 
-def strut(link, a, b):
+def strut(link: ET.Element, a: Vector, b: Vector) -> None:
+    """Add a suspension strut between two points in the link frame."""
     dx, dz = b[0] - a[0], b[2] - a[2]
     mid = tuple((x + y) / 2 for x, y in zip(a, b))
     solid(link, "frame", mid, (hypot(dx, dz), 0.076, 0.105), (0, atan2(-dz, dx), 0))
 
 
 class Rover:
-    def __init__(self, camera_mount="chassis"):
+    """Reference six-wheel rover with articulated suspension, mast and sensor frames."""
+
+    def __init__(self, camera_mount: str = "chassis") -> None:
         if camera_mount not in ("chassis", "mast"):
             raise ValueError("Choose chassis or mast for camera_mount")
         self.camera_mount = camera_mount
@@ -76,7 +112,7 @@ class Rover:
         self.sensors = {}
         self._sensor_parents = {}
         self.wheels = {}
-        self.profile = {
+        self.profile: LidarProfile = {
             "frame": "os1_lidar_frame",
             "channels": 128,
             "columns": 1024,
@@ -104,7 +140,7 @@ class Rover:
             solid(body, "glass", xyz - 0.012 * axis, (0.046, 0.005), angle)
         self.instrumentation(body)
 
-    def link(self, name, mass, dims, com=Z):
+    def link(self, name: str, mass: float, dims: Sequence[float], com: Vector = Z) -> ET.Element:
         """Use a box mass proxy or a solid cylinder about the wheel's +Y axle."""
         link = ET.SubElement(self.description, "link", name=name)
         inertial = ET.SubElement(link, "inertial")
@@ -122,7 +158,16 @@ class Rover:
         )
         return link
 
-    def joint(self, parent, child, xyz, axis=(0, 1, 0), limit=0.78, damping=1.5):
+    def joint(
+        self,
+        parent: str,
+        child: str,
+        xyz: Vector,
+        axis: Vector = (0, 1, 0),
+        limit: float | None = 0.78,
+        damping: float = 1.5,
+    ) -> None:
+        """Connect two links and store the neutral transform for the child."""
         kind = "continuous" if limit is None else "revolute"
         joint = ET.SubElement(
             self.description, "joint", name=child.removesuffix("_link") + "_joint", type=kind
@@ -133,10 +178,11 @@ class Rover:
         ET.SubElement(joint, "axis", xyz=vec(axis))
         ET.SubElement(joint, "dynamics", damping=str(damping))
         bounds = {} if limit is None else {"lower": str(-limit), "upper": str(limit)}
-        ET.SubElement(joint, "limit", effort="1500", velocity="8", **bounds)
+        ET.SubElement(joint, "limit", {"effort": "1500", "velocity": "8", **bounds})
         self.frames[child] = self.frames[parent] @ transform(xyz, Z)
 
-    def suspension(self, sign, side):
+    def suspension(self, sign: int, side: str) -> None:
+        """Assemble the rocker, bogie, steering joints and wheels for one side."""
         rocker, bogie = "rocker_" + side, "bogie_" + side
         arm = self.link(rocker, 25, (1.58, 0.08, 0.32), (0.18, 0, -0.12))
         self.joint("base_link", rocker, (0, sign * 0.62, 0), damping=12)
@@ -185,12 +231,13 @@ class Rover:
                 solid(
                     wheel, "ivory", (0, sign * 0.179, 0), (0.35, 0.008, 0.012), (0, k * pi / 6, 0)
                 )
-            self.wheels[name] = wheel.find("collision/geometry/cylinder").attrib
+            self.wheels[name] = wheel.findall("collision/geometry/cylinder")[0].attrib
             params = ET.SubElement(self.description, "gazebo", reference=name)
             for key in ("mu1", "mu2"):
                 tag(params, key, 1.0)
 
-    def instrumentation(self, body):
+    def instrumentation(self, body: ET.Element) -> None:
+        """Install the mast, stereo cameras and lidar on their configured mounts."""
         mast = self.link("mast_yaw_link", 20, (0.10, 0.10, 0.9), (0, 0, 0.45))
         self.joint("base_link", "mast_yaw_link", (0.56, 0, 0.275), axis=(0, 0, 1), limit=pi)
         solid(mast, "graphite", (0, 0, 0.045), (0.145, 0.115))
@@ -268,7 +315,16 @@ class Rover:
         tag(bounds, "max", p["max_range_m"])
         tag(bounds, "resolution", 0.001)
 
-    def sensor(self, name, kind, xyz, rpy, frame, parent="head_pitch_link"):
+    def sensor(
+        self,
+        name: str,
+        kind: str,
+        xyz: tuple[float, ...],
+        rpy: tuple[float, ...],
+        frame: str,
+        parent: str = "head_pitch_link",
+    ) -> ET.Element:
+        """Create a sensor and link its measurement frame to the physical mount."""
         sensor = ET.Element("sensor", name=name, type=kind)
         tag(sensor, "pose", vec(xyz + rpy))
         tag(sensor, "topic", "/rover/" + ("os1" if name == "os1_rev8" else name))
@@ -281,7 +337,9 @@ class Rover:
         frame_rpy = rpy
         if kind == "camera":
             optical = Rotation.from_euler("xyz", (-pi / 2, 0, -pi / 2))
-            frame_rpy = (Rotation.from_euler("xyz", rpy) * optical).as_euler("xyz")
+            rotation = Rotation.from_euler("xyz", rpy) * optical
+            assert isinstance(rotation, Rotation)
+            frame_rpy = rotation.as_euler("xyz")
         ET.SubElement(self.description, "link", name=frame)
         fixed = ET.SubElement(self.description, "joint", name=frame + "_joint", type="fixed")
         ET.SubElement(fixed, "parent", link=parent)
@@ -292,7 +350,7 @@ class Rover:
         self._sensor_parents[name] = parent
         return sensor
 
-    def aperture(self):
+    def aperture(self) -> np.ndarray:
         """Ray/plane intersection in head coordinates. Reject beams behind the window."""
         p = self.profile
         az = 2 * pi * np.arange(p["columns"]) / p["columns"]
@@ -314,20 +372,33 @@ class Rover:
             & (origin[2] * x + gap * z < LINTEL_Z * x)
         )
 
-    def sensor_parent(self, name):
+    def sensor_parent(self, name: str) -> str:
+        """Return the link carrying the given sensor."""
         return self._sensor_parents[name]
 
-    def sensor_offset(self, name):
+    def sensor_offset(self, name: str) -> np.ndarray:
         """Gazebo sensor pose in the link to which the sensor is attached."""
         pose = np.fromstring(self.sensors[name].findtext("pose"), sep=" ")
         return transform(pose[:3], pose[3:])
 
-    def sensor_in_head(self, name):
+    def sensor_in_head(self, name: str) -> np.ndarray:
+        """Return a mast sensor pose in the moving head frame."""
         if self.sensor_parent(name) != "head_pitch_link":
             raise ValueError(f"{name} is mounted on the chassis")
         return self.sensor_offset(name)
 
-    def write(self, out, soil, speed, cameras, width, sensors=True, pitch=0.0, *, lamp_power=0):
+    def write(
+        self,
+        out: Path,
+        soil: str,
+        speed: float,
+        cameras: Sequence[str],
+        width: int,
+        sensors: bool = True,
+        pitch: float = 0.0,
+        *,
+        lamp_power: float = 0,
+    ) -> Path:
         """Write a standalone URDF with Gazebo sensors on their physical mounts."""
         root = deepcopy(self.description)
         if lamp_power:
@@ -351,7 +422,7 @@ class Rover:
             # Use full collision extension blocks so URDF conversion retains
             # the bitmask alongside the wheel friction parameters.
             for link in root.findall("link[collision]"):
-                name = link.get("name")
+                name = link.attrib["name"]
                 params = root.find(f"gazebo[@reference='{name}']")
                 if params is None:
                     params = ET.SubElement(root, "gazebo", reference=name)
@@ -375,8 +446,8 @@ class Rover:
                     sys, "wheel", radius=cylinder["radius"], width=cylinder["length"]
                 ).text = name
         for j in root.findall("joint"):
-            name = j.get("name")
-            link = j.find("child").get("link")
+            name = j.attrib["name"]
+            link = j.findall("child")[0].attrib["link"]
             velocity = link in self.wheels
             if not velocity and not (
                 "steer" in link or link in ("mast_yaw_link", "head_pitch_link")

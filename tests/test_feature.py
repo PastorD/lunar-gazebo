@@ -1,6 +1,7 @@
 """Regression tests for isolated simulator camera examples."""
 
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,7 +10,8 @@ from PIL import Image
 from tools.feature import CASES, example, render, world
 
 
-def test_camera_pair(tmp_path):
+def test_camera_pair(tmp_path: Path) -> None:
+    """Compare rendered and exported camera geometry at two mesh resolutions."""
     scene, tile, info = example(tmp_path, **CASES["block"], width=128, aa=1)
     assert info["rock_faces"] == 5120
     render(scene, info)
@@ -25,7 +27,8 @@ def test_camera_pair(tmp_path):
     assert coarse["camera_xyz"] == info["camera_xyz"]
 
 
-def test_erosion(tmp_path):
+def test_erosion(tmp_path: Path) -> None:
+    """Check that ageing reduces relief and ejecta and coarse grids cull small rocks."""
     fresh, worn, old = [example(tmp_path, **CASES[name])[2] for name in ("fresh", "worn", "old")]
     assert fresh["relief_m"] > worn["relief_m"] > old["relief_m"]
     assert fresh["fragments"] > worn["fragments"] > old["fragments"] == 0

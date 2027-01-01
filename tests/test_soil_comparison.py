@@ -13,7 +13,8 @@ from tools.compare_soil import MODES, compare, first_crossing, reactions
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
-def test_first_passage():
+def test_first_passage() -> None:
+    """Interpolate the earliest sector crossing even after a reversal."""
     t = np.array([1.0, 3.0, 5.0, 7.0])
     x = np.array([1.0, 3.0, 1.0, 4.0])
     assert first_crossing(t, x, 2) == 2
@@ -21,14 +22,16 @@ def test_first_passage():
         first_crossing(t, x, 5)
 
 
-def test_incomplete_frame(tmp_path):
+def test_incomplete_frame(tmp_path: Path) -> None:
+    """Reject reaction samples with missing wheel forces."""
     path = tmp_path / "forces.csv"
     path.write_text("time_s,wheel,fz,sinkage\n0,front_left_wheel,200,0.01\n")
     with pytest.raises(ValueError, match="six wheels"):
         reactions(path, 0, 1)
 
 
-def test_published_soil_data(tmp_path):
+def test_published_soil_data(tmp_path: Path) -> None:
+    """Reproduce published metrics and repeatability bounds from archived runs."""
     with ZipFile(DOCS / "results/soil-traverse.zip") as archive:
         archive.extractall(tmp_path)
     actual = compare(tmp_path)
@@ -75,7 +78,9 @@ def test_published_soil_data(tmp_path):
                 f"{c['median_intrusion_mm']:.2f} mm | {c['p95_intrusion_mm']:.2f} mm |"
             ) in doc
     # Verify both reported maxima against the two independent sets of telemetry.
-    assert max(endpoints, key=endpoints.get) == max(speeds, key=speeds.get) == "rigid"
+    assert (
+        max(endpoints, key=endpoints.__getitem__) == max(speeds, key=speeds.__getitem__) == "rigid"
+    )
     assert f"{1000 * max(endpoints.values()):.1f} mm in the eastward endpoint" in doc
     assert f"{1000 * max(speeds.values()):.1f} mm/s in mean east speed" in doc
     track = actual["models"]["scm"]["tracks"]

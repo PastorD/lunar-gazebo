@@ -1,6 +1,9 @@
 """Local, conforming refinement of the regolith surface for SCM tracks."""
 
+from typing import Protocol
+
 import numpy as np
+from numpy.typing import NDArray
 
 from .terrain import Mesh
 
@@ -19,7 +22,19 @@ _CHILDREN = (
 )
 
 
-def _refine(mesh, depth, cell):
+class DepthField(Protocol):
+    """Vectorized access to permanent soil deformation around wheel tracks."""
+
+    def __call__(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Sample positive-down depth at world coordinates in metres."""
+        ...
+
+    def has_near(self, x: np.ndarray, y: np.ndarray, radius: np.ndarray) -> NDArray[np.bool_]:
+        """Return a mask of probes whose search disks meet loaded cells."""
+        ...
+
+
+def _refine(mesh: Mesh, depth: DepthField, cell: float) -> tuple[np.ndarray, np.ndarray]:
     # Interpolate the *original* triangles and shading normals. Resampling
     # the procedural terrain here would change undisturbed ground as we go.
     points = np.column_stack((mesh.vertices, mesh.normals))
@@ -63,7 +78,7 @@ def _refine(mesh, depth, cell):
     return points, np.vstack([*finished, faces])
 
 
-def deform(mesh: Mesh, depth, cell: float) -> tuple[Mesh, np.ndarray]:
+def deform(mesh: Mesh, depth: DepthField, cell: float) -> tuple[Mesh, np.ndarray]:
     """Return a new regolith mesh and positive-down depth at every vertex.
 
     `depth(x, y)` samples the SCM field in metres. Its vectorized

@@ -10,8 +10,10 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from collections import deque
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -23,7 +25,7 @@ from lunar_sim.terrain import Crater, Level, Mesh, Terrain, Tile, lifetime_myr
 from lunar_sim.world import Config, tag, terrain_model
 
 # Values are in metres, degrees and fractions of the crater retention time.
-CASES = {
+CASES: dict[str, dict[str, Any]] = {
     "fresh": {"kind": "crater", "age": 0.0},
     "worn": {"kind": "crater", "age": 0.35},
     "old": {"kind": "crater", "age": 0.95},
@@ -33,39 +35,43 @@ CASES = {
 }
 
 
+RockCandidate = tuple[float, float, float, int, int | None]
+
+
 class Specimen(Terrain):
     """Keep normal meshing, textures, diffusion and ejecta, isolate one source."""
 
-    def __init__(self, feature, centre):
+    def __init__(self, feature: Crater | RockCandidate, centre: float) -> None:
         super().__init__(
             lambda x, y: np.zeros(np.broadcast(x, y).shape), seed=42, roughness=0, clear_radius=0
         )
         self.feature = feature
         self.centre = centre
 
-    def _nearby(self, *_args, **_kwargs):
+    def _nearby(self, *_args: float, **_kwargs: float) -> Iterator[Crater]:
         if isinstance(self.feature, Crater):
             yield self.feature
 
-    def _background(self, i, j):
+    def _background(self, i: int, j: int) -> tuple[RockCandidate, ...]:
         if not isinstance(self.feature, Crater) and i == j == int(self.centre // 8):
             return (self.feature,)
         return ()
 
 
 def example(
-    out,
-    kind,
-    diameter=None,
-    age=0,
-    ratio=0.10,
-    seed=5,
-    ejecta=False,
-    step=0.025,
-    sun=8,
-    width=768,
-    aa=2,
-):
+    out: Path,
+    kind: str,
+    diameter: float | None = None,
+    age: float = 0,
+    ratio: float = 0.10,
+    seed: int = 5,
+    ejecta: bool = False,
+    step: float = 0.025,
+    sun: float = 8,
+    width: int = 768,
+    aa: int = 2,
+) -> tuple[SimpleNamespace, Tile, dict[str, Any]]:
+    """Create an isolated feature and describe the matching fixed camera and Sun."""
     crater = kind == "crater"
     d = (4.0 if crater else 0.8) if diameter is None else diameter
     low, high = (0.5, 12) if crater else (0.07, 2)
@@ -96,7 +102,9 @@ def example(
     rover = Rover()
     # A dedicated fixed camera can approach small rocks more closely than the mast.
     sensor = rover.sensors["stereo_left"]
-    sensor.find("camera/horizontal_fov").text = str(math.radians(50))
+    fov = sensor.find("camera/horizontal_fov")
+    assert fov is not None
+    fov.text = str(math.radians(50))
     pitch = math.radians(36 if crater else 27)
     dz = 0 if crater else 0.275 * d
     r = (1.86 if crater else 2.2) * d
@@ -116,7 +124,7 @@ def example(
         spawn_z=0,
         far=Mesh(np.empty((0, 3)), np.empty((0, 3), dtype="i"), np.empty((0, 2))),
     )
-    info = {
+    info: dict[str, Any] = {
         "kind": kind,
         "diameter_m": d,
         "seed": seed,
@@ -130,7 +138,7 @@ def example(
         "disc_samples": cfg.disc_samples,
         "rock_faces": len(tile.rock_mesh().faces),
     }
-    if crater:
+    if isinstance(feature, Crater):
         info.update(
             fraction=age,
             age_myr=feature.age_myr,
@@ -144,7 +152,8 @@ def example(
     return scene, tile, info
 
 
-def render(scene, info):
+def render(scene: SimpleNamespace, info: dict[str, Any]) -> None:
+    """Save the Hapke image for the inspection camera."""
     rays = RaySensors(scene)
     try:
         # Match the optical centre and orientation of the static OGRE sensor.
@@ -156,7 +165,8 @@ def render(scene, info):
         rays.close()
 
 
-def world(scene, tile, info):
+def world(scene: SimpleNamespace, tile: Tile, info: dict[str, Any]) -> Path:
+    """Export the patch and inspection camera as a self-contained Gazebo world."""
     out = scene.cfg.out
     write_materials(out, scene.cfg.seed)
     (out / "lunar.mtl").write_text("newmtl ground\nKd 1 1 1\nKs 0 0 0\n")
@@ -211,12 +221,12 @@ def world(scene, tile, info):
     return file
 
 
-def capture(file):
+def capture(file: Path) -> None:
     """Wait for a textured, nonblank frame from the native Gazebo sensor."""
     from lunar_sim.live import Image as GazeboImage
     from lunar_sim.live import Node
 
-    images = deque(maxlen=3)
+    images: deque[GazeboImage] = deque(maxlen=3)
     node = Node()
     if not node.subscribe(GazeboImage, "/feature/image", images.append):
         raise RuntimeError("Cannot subscribe to /feature/image")
@@ -244,7 +254,8 @@ def capture(file):
                 proc.wait()
 
 
-def main():
+def main() -> None:
+    """Generate one feature or the preset gallery and selected camera outputs."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=("crater", "rock", "gallery"))
     parser.add_argument("--out", type=Path, default=Path("output/feature"))

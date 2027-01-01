@@ -1,0 +1,20 @@
+# Let the recorder drain bursts of motion samples while compressing large scans.
+/clock: &motion
+  reliability: reliable
+  history: keep_last
+  depth: 256
+/odom: *motion
+/imu/data: *motion
+/tf: *motion
+/joint_states: *motion
+/tf_static:
+  reliability: reliable
+  durability: transient_local
+  history: keep_last
+  depth: 1
+/rover/stereo_left/image_raw: &sensor
+  reliability: reliable
+  history: keep_last
+  depth: 16
+/rover/stereo_left/camera_info: *sensor
+/rover/os1/points_masked: *sensor

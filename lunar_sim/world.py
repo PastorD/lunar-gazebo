@@ -1,10 +1,14 @@
 """Generate Gazebo SDF and keep rolling meshes, camera geometry and contact data together."""
 
+from __future__ import annotations
+
 import json
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from typing import Any, Protocol
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -22,6 +26,7 @@ from .terrain import (
     Level,
     LooseRock,
     Mesh,
+    Rock,
     RollingWindow,
     Terrain,
     merge_rocks,
@@ -34,6 +39,8 @@ ROCK_SHADOWS = ("facet", "ground")
 
 @dataclass
 class Config:
+    """World generation, rendering and rover configuration."""
+
     out: Path = Path("output")
     cache: Path = Path.home() / ".cache/lunar-gazebo"
     lat: float = SITES["mouton"][0]
@@ -56,7 +63,7 @@ class Config:
     disc_samples: int = 1
     yaw: float = 0.0
     clear_radius: float = 2.4
-    cameras: tuple = CAMERAS[:2]
+    cameras: tuple[str, ...] = CAMERAS[:2]
     sensors: bool = True
     fine: bool = True
     stream_rocks: bool = False
@@ -68,7 +75,7 @@ class Config:
     world_only: bool = False
     follow: str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.camera_mount not in ("chassis", "mast"):
             raise ValueError("Choose chassis or mast for camera_mount")
         if not isinstance(self.headlights, bool) or not 0 < self.headlight_intensity < np.inf:
@@ -97,8 +104,9 @@ class Config:
         self.cache = self.cache.resolve()
 
 
-def backdrop(window, radius, fast=False):
+def backdrop(window: RollingWindow, radius: float, fast: bool = False) -> Mesh:
     """Connect the perimeter to polar DEM rings. Never invent heights beyond the raster."""
+    assert window.bounds is not None
     x0, y0, x1, y1 = window.bounds
     cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
     extent = (x1 - x0) / 2
@@ -114,7 +122,7 @@ def backdrop(window, radius, fast=False):
     x, y = (distance[..., None] * (square / length[:, None])).transpose(2, 0, 1)
     x += cx
     y += cy
-    z = window.terrain.dem(x, y)
+    z = np.asarray(window.terrain.dem(x, y))
     z[0] = window.terrain.height(x[0], y[0])
     z[1] = 0.5 * (z[1] + window.terrain.height(x[1], y[1]))
     a = np.arange(x.size - len(square)).reshape(-1, len(square))
@@ -134,11 +142,22 @@ def backdrop(window, radius, fast=False):
     return Mesh(v, faces.astype("i"), v[:, :2] / 2)
 
 
-def tag(parent, key, value):
+def tag(parent: ET.Element, key: str, value: object) -> None:
+    """Append a scalar SDF child element."""
     ET.SubElement(parent, key).text = str(value)
 
 
-def _visual(link, name, kind, mesh, out, distant=False, *, original=None, label=None):
+def _visual(
+    link: ET.Element,
+    name: str,
+    kind: str,
+    mesh: Mesh,
+    out: Path,
+    distant: bool = False,
+    *,
+    original: str | None = None,
+    label: str | None = None,
+) -> ET.Element:
     if not np.isfinite(mesh.vertices).all():
         raise ValueError("local window is outside LOLA coverage")
     label = label or kind
@@ -169,14 +188,17 @@ def _visual(link, name, kind, mesh, out, distant=False, *, original=None, label=
     return geom
 
 
-def _contact(link, name, mask):
+def _contact(link: ET.Element, name: str, mask: int) -> ET.Element:
     collision = ET.SubElement(link, "collision", name=name)
     surface = ET.SubElement(collision, "surface")
     tag(ET.SubElement(surface, "contact"), "collide_bitmask", mask)
     return collision
 
 
-def terrain_model(name, surfaces, out, soil, distant=False):
+def terrain_model(
+    name: str, surfaces: Iterable[tuple[str, Mesh]], out: Path, soil: str, distant: bool = False
+) -> ET.Element:
+    """Build a static SDF tile with contact masks for the selected soil model."""
     model = ET.Element("model", name=name)
     tag(model, "static", "true")
     link = ET.SubElement(model, "link", name="terrain")
@@ -193,7 +215,9 @@ def terrain_model(name, surfaces, out, soil, distant=False):
     return model
 
 
-def _surface_model(name, meshes, original, out):
+def _surface_model(
+    name: str, meshes: Iterable[Mesh], original: str | None, out: Path
+) -> ET.Element:
     """Replace only visuals. The wheel solver and rock support keep their reference."""
     model = ET.Element("model", name=name)
     tag(model, "static", "true")
@@ -204,7 +228,7 @@ def _surface_model(name, meshes, original, out):
     return model
 
 
-def loose_model(name, body, out):
+def loose_model(name: str, body: LooseRock, out: Path) -> ET.Element:
     """One free lunar-gravity rigid body, with its own local visual and inertia."""
     model = ET.Element("model", name=name)
     tag(model, "static", "false")
@@ -221,15 +245,51 @@ def loose_model(name, body, out):
     collision = _contact(link, "rock_collision", 3)
     box = ET.SubElement(ET.SubElement(collision, "geometry"), "box")
     tag(box, "size", " ".join(map(str, body.size)))
-    ode = ET.SubElement(ET.SubElement(collision.find("surface"), "friction"), "ode")
+    ode = ET.SubElement(ET.SubElement(collision.findall("surface")[0], "friction"), "ode")
     for key in ("mu", "mu2"):
         tag(ode, key, 0.85)
     _visual(link, name, "rock", body.mesh, out)
     return model
 
 
+class ElevationModel(Protocol):
+    """Elevation data and horizon profiles required to construct a scene."""
+
+    @property
+    def product(self) -> str:
+        """Return the elevation product name."""
+        ...
+
+    @property
+    def site(self) -> str | None:
+        """Return the selected region, if applicable."""
+        ...
+
+    @property
+    def datum(self) -> float:
+        """Return the reference elevation in metres."""
+        ...
+
+    @property
+    def sources(self) -> object:
+        """Return provenance data for the site manifest."""
+        ...
+
+    def __call__(self, x: np.ndarray, y: np.ndarray, /) -> np.ndarray | float:
+        """Sample local elevations for broadcast-compatible coordinates."""
+        ...
+
+    def horizon(
+        self, az: float | np.ndarray, radius: float, /
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Sample the ridge elevation, range and coverage at each azimuth."""
+        ...
+
+
 class Scene:
-    def __init__(self, cfg, *, dem=None):
+    """Terrain, robot and lighting state shared by Gazebo and the ray sensors."""
+
+    def __init__(self, cfg: Config, *, dem: ElevationModel | None = None) -> None:
         self.cfg = cfg
         self.robot = None
         self.rover = None
@@ -288,7 +348,7 @@ class Scene:
         self.spawn_z = float(self.terrain.height(0.0, 0.0)) + height
         self.cfg.out.mkdir(exist_ok=True, parents=True)
 
-    def enable_tracks(self, snapshot=None):
+    def enable_tracks(self, snapshot: bytes | None = None) -> None:
         """Call before the first update. Never inherit a previous session's tracks."""
         if self.cfg.soil != "scm" or self.window.tiles:
             raise ValueError("Enable tracks on a fresh SCM scene")
@@ -300,16 +360,17 @@ class Scene:
             self.tracks = Tracks(None)
             self.tracks.load(snapshot)
 
-    def needs_update(self, x, y):
+    def needs_update(self, x: float, y: float) -> bool:
+        """Check whether terrain, stones or wheel tracks need refreshing."""
         return self._rolling(x, y) or (self.tracks is not None and self.tracks.pending())
 
-    def _rolling(self, x, y):
+    def _rolling(self, x: float, y: float) -> bool:
         return self.window.needs_update(x, y) or (
             self.cfg.stream_rocks
             and (self._rock_center is None or np.hypot(*(self._rock_center - (x, y))) >= 2)
         )
 
-    def sync_rock_poses(self, poses):
+    def sync_rock_poses(self, poses: dict[str, np.ndarray]) -> None:
         """Keep the last observed world poses, including when a tile retires."""
         for name, pose in poses.items():
             body = self.loose_rocks.get(name)
@@ -317,7 +378,7 @@ class Scene:
                 body.pose = pose.copy()
                 self._rock_memory[name] = (body.rock, body.pose)
 
-    def observed_rock_poses(self, poses):
+    def observed_rock_poses(self, poses: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
         """Archive moved stones still visible after their physics was parked."""
         parked = {
             name: self._rock_memory[name][1]
@@ -327,10 +388,10 @@ class Scene:
         }
         return parked | poses
 
-    def _rock_tiles(self):
+    def _rock_tiles(self) -> dict[str, dict[str, tuple[Rock, np.ndarray | None]]]:
         # A wheel can push a stone across a tile boundary. Once observed, its
         # current centre owns it, even when its original tile is no longer loaded.
-        groups = {
+        groups: dict[str, dict[str, tuple[Rock, np.ndarray | None]]] = {
             tile.name: {
                 f"loose_{r.seed}": (r, None)
                 for r in tile.rocks
@@ -338,6 +399,7 @@ class Scene:
             }
             for tile in self.window.tiles.values()
         }
+        assert self.window.bounds is not None
         left, bottom, right, top = self.window.bounds
         for name, (rock, pose) in self._rock_memory.items():
             x, y = pose[:2, 3]
@@ -351,7 +413,9 @@ class Scene:
                     break
         return groups
 
-    def _update_rocks(self, x, y, new, removed, export):
+    def _update_rocks(
+        self, x: float, y: float, new: dict[str, ET.Element], removed: list[str], export: bool
+    ) -> None:
         # Resolve ownership by seed across the entire new window *before*
         # issuing removals. A seam or LOD change must not reset a moving body.
         self._rock_center = np.array([x, y])
@@ -399,7 +463,7 @@ class Scene:
                 removed.append(key)
         self.loose_rocks, self.parked = active, parked
 
-    def update(self, x, y, export=True):
+    def update(self, x: float, y: float, export: bool = True) -> tuple[list[ET.Element], list[str]]:
         """One generation step. Export returns XML elements ready for UserCommands."""
         if not self.needs_update(x, y):
             return [], []
@@ -416,8 +480,8 @@ class Scene:
                     self.cfg.soil,
                 )
                 if self.tracks:
-                    link = new[tile.name].find("link")
-                    link.remove(link.find("visual[@name='regolith']"))
+                    link = new[tile.name].findall("link")[0]
+                    link.remove(link.findall("visual[@name='regolith']")[0])
         if self.tracks:
             surfaces, expired = self.tracks.sync(self.window.tiles)
             removed.extend(expired)
@@ -430,6 +494,7 @@ class Scene:
             self.far = backdrop(self.window, self.cfg.radius_km * 1000, self.cfg.quality == "fast")
             if self.far_name:
                 removed.append(self.far_name)
+            assert self.window.bounds is not None
             self.far_name = "horizon_%d_%d" % self.window.bounds[:2]
             if export:
                 new[self.far_name] = terrain_model(
@@ -442,8 +507,9 @@ class Scene:
         self.models.update(new)
         return list(new.values()), removed
 
-    def write_contact_grid(self, x, y):
+    def write_contact_grid(self, x: float, y: float) -> None:
         # Extend beyond the inner tile refresh boundary on all sides.
+        """Atomically replace the local elevation grid used for wheel contact."""
         dx = {"fast": 0.08, "standard": 0.04, "fine": 0.025}[self.cfg.quality]
         r = 12 if self.cfg.quality == "fine" else 20
         axis = np.arange(-r, r + 0.5 * dx, dx)
@@ -458,16 +524,18 @@ class Scene:
         tmp.replace(self.cfg.out / "soil.bin")
 
     @cached_property
-    def solar_ridge(self):
+    def solar_ridge(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """A single DEM ray also works in offline surveys without a world export."""
         return self.dem.horizon(self.sun.azimuth_deg, self.cfg.radius_km * 1000)
 
     @cached_property
-    def visibility(self):
+    def visibility(self) -> float:
+        """Return the fraction of the solar disc visible above the DEM horizon."""
         elev, _, _ = self.solar_ridge
         return float(solar_visibility(self.sun.elevation_deg, elev[0]))
 
-    def metadata(self):
+    def metadata(self) -> dict[str, Any]:
+        """Report site, solar geometry, terrain coverage and rover settings."""
         c = self.cfg
         radius = c.radius_km * 1000
         az = np.arange(0.0, 360.0, 0.5)
@@ -501,7 +569,8 @@ class Scene:
         (c.out / "scene.json").write_text(json.dumps(info, default=str, indent=2) + "\n")
         return info
 
-    def build(self, *, benchmark_rtf=None):
+    def build(self, *, benchmark_rtf: float | None = None) -> Path:
+        """Export the initial terrain, robot and lighting as a Gazebo world."""
         c = self.cfg
         write_materials(c.out, c.seed)
         (c.out / "lunar.mtl").write_text("newmtl ground\nKd 1 1 1\nKs 0 0 0\n")
@@ -551,8 +620,15 @@ class Scene:
             if self.robot:
                 path = self.robot.write(c.out)
             else:
+                assert self.rover is not None
                 path = self.rover.write(
-                    c.out, c.soil, c.speed, c.cameras, c.width, c.sensors, c.pitch,
+                    c.out,
+                    c.soil,
+                    c.speed,
+                    c.cameras,
+                    c.width,
+                    c.sensors,
+                    c.pitch,
                     lamp_power=c.headlight_intensity if c.headlights else 0,
                 )
             robot = ET.SubElement(world, "include")

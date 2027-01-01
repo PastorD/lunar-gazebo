@@ -2,13 +2,17 @@
 
 import csv
 import json
+from pathlib import Path
 
 import pytest
 
-from tools.performance_report import write_report
+from tools.performance_report import Record, write_report
 
 
-def trial(profile, repeat, wall_s, *, sim_s=2.0, soil="scm"):
+def trial(
+    profile: str, repeat: int, wall_s: float, *, sim_s: float = 2.0, soil: str = "scm"
+) -> Record:
+    """Return one synthetic benchmark run with internally consistent timings."""
     return {
         "soil": soil,
         "profile": profile,
@@ -28,7 +32,10 @@ def trial(profile, repeat, wall_s, *, sim_s=2.0, soil="scm"):
     }
 
 
-def test_overlapping_stages_rates_and_raw_trials(tmp_path, capsys):
+def test_overlapping_stages_rates_and_raw_trials(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check stage normalization, sensor rates and raw data across report formats."""
     first, second = trial("full", 1, 4), trial("full", 2, 1, sim_s=1)
     first.update(
         stages={
@@ -71,7 +78,8 @@ def test_overlapping_stages_rates_and_raw_trials(tmp_path, capsys):
     assert all(text in md for text in ("Low rate", "Mesa", "photo.camera.left", "overlap"))
 
 
-def test_paired_differences_preserve_sign_and_match_repeat_and_soil(tmp_path):
+def test_paired_differences_preserve_sign_and_match_repeat_and_soil(tmp_path: Path) -> None:
+    """Compute signed changes for matching trials before taking medians."""
     # Paired median = -500 ms/s. Subtracting separate profile medians would give zero.
     runs = [
         trial("lidar", 3, 7),
@@ -96,7 +104,8 @@ def test_paired_differences_preserve_sign_and_match_repeat_and_soil(tmp_path):
     assert [r["ms_per_sim_s"]["median"] for r in rows] == [-500, 1500, -500]
 
 
-def test_empty_or_duplicate_trials(tmp_path):
+def test_empty_or_duplicate_trials(tmp_path: Path) -> None:
+    """Reject missing runs and repeated trial identities."""
     with pytest.raises(ValueError, match="No completed"):
         write_report(tmp_path, {}, {}, [])
     with pytest.raises(ValueError, match="Duplicate"):

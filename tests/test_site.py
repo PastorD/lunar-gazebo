@@ -6,6 +6,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageStat
@@ -22,22 +23,28 @@ MODULES = {
     "core": ("start.html", ("cameras", "camera_mount")),
     "photometry": ("photometry.html", ("model", "backend")),
     "soil": ("soil.html", ("soil",)),
-    "collector": ("start.html", ()),  # Separate offline CLI
+    "collector": ("start.html", ()),
 }
 
 
 class Page(HTMLParser):
-    def __init__(self, path):
+    """Collect references and anchor names from a generated HTML page."""
+
+    def __init__(self, path: Path) -> None:
         super().__init__()
-        self.refs = []
-        self.links = set()
-        self.images = set()
-        self.ids = set()
+        self.refs: list[str] = []
+        self.links: set[str] = set()
+        self.images: set[str] = set()
+        self.ids: set[str] = set()
         self.feed(path.read_text())
         self.close()
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Index linked assets and reject duplicate element identifiers."""
         for k, v in attrs:
+            if k not in {"href", "src", "id"}:
+                continue
+            assert v is not None
             if k in {"href", "src"}:
                 self.refs.append(v)
             if tag == "a" and k == "href":
@@ -49,7 +56,8 @@ class Page(HTMLParser):
                 self.ids.add(v)
 
 
-def test_field_guide(tmp_path):
+def test_field_guide(tmp_path: Path) -> None:
+    """Validate internal links, gallery coverage and photometry benchmarks."""
     build(tmp_path)
     pages = {f.name: Page(f) for f in tmp_path.glob("*.html")}
     for asset in ("site.js", "style.css"):
@@ -72,7 +80,7 @@ def test_field_guide(tmp_path):
     assert {r["site"] for r in records} == set(SITES)
     assert set(records[0]["models"]) == set(MODELS)
     for record in records:
-        grid = fine_site(*project(*SITES[record["site"]]))
+        grid = fine_site(*map(float, project(*SITES[record["site"]])))
         assert record["grid"] == grid
         assert record["dem_product"] == ("PGDA 104" if grid else "LOLA 80 m")
         for model in record["models"]:
@@ -85,7 +93,7 @@ def test_field_guide(tmp_path):
         assert m["max_abs_if"] < 0.00002
 
 
-def read_diagram(path):
+def read_diagram(path: Path) -> ET.Element:
     """Each SVG must also work as a standalone offline download."""
     svg = ET.parse(path).getroot()
     assert svg.get("role") == "img" and svg.findtext("{*}title") and svg.findtext("{*}desc")
@@ -99,7 +107,7 @@ def read_diagram(path):
     return svg
 
 
-def check_diagrams(root, pages):
+def check_diagrams(root: Path, pages: dict[str, Page]) -> None:
     """Keep both the overview and detailed diagrams aligned with the live CLI."""
     overview = "images/lunar-gazebo.svg"
     start = pages["start.html"]
@@ -109,11 +117,12 @@ def check_diagrams(root, pages):
     defaults = cli.parse_args(["run"])
     choices = {arg.dest: arg.choices for arg in cli._actions if arg.choices}
 
-    def normalize(value):
-        # Human-readable labels include LROC 4 and Lommel–Seeliger.
+    def normalize(value: str) -> str:
+        """Strip punctuation and spaces from human-readable model labels."""
         return re.sub(r"[^a-z0-9]", "", value.lower())
 
-    def check_options(path, block, options):
+    def check_options(path: str, block: ET.Element, options: tuple[str, ...]) -> None:
+        """Require every CLI choice and highlight the configured default."""
         labels = block.findall(".//{*}text")
         visible = normalize(" ".join("".join(node.itertext()) for node in labels))
         highlighted = [
@@ -151,7 +160,8 @@ def check_diagrams(root, pages):
         assert f"{run['east_m'][-1]:.3f} m" in figures["soil"], model
 
 
-def test_offline_export(tmp_path):
+def test_offline_export(tmp_path: Path) -> None:
+    """Check embedded assets and links in the self-contained field guide."""
     from tools.site import portable
 
     site = tmp_path / "site"
@@ -181,7 +191,8 @@ def test_offline_export(tmp_path):
             assert link == "#top" or link[1:] in parsed.ids
 
 
-def test_lab(tmp_path):
+def test_lab(tmp_path: Path) -> None:
+    """Verify interactive geometry presets, image pairs and reference assets."""
     build(tmp_path)
     page = tmp_path / "lab.html"
     refs = Page(page).refs

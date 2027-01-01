@@ -27,7 +27,8 @@ FRAMES = {
 }
 
 
-def reference_metrics(filename, cache=None):
+def reference_metrics(filename: str, cache: Path | None = None) -> tuple[float, float]:
+    """Measure relative contrast and horizontal variation in the verified foreground."""
     url, digest = FRAMES[filename]
     path = None if cache is None else Path(cache) / filename
     if path and path.is_file():
@@ -49,7 +50,8 @@ def reference_metrics(filename, cache=None):
     return roi.std() / roi.mean(), np.abs(np.diff(roi, axis=1)).mean() / roi.mean()
 
 
-def main():
+def main() -> None:
+    """Compare NavCam ground texture with the generated regolith swatch."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--cache", type=Path, help="Reuse or store private JPEGs outside the checkout"

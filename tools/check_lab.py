@@ -4,10 +4,11 @@ import os
 import shutil
 from pathlib import Path
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 
 
-def verify(page, url):
+def verify(page: Page, url: str) -> None:
+    """Check browser controls, rendered previews and exported crater and rock meshes."""
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url)

@@ -11,7 +11,8 @@ import yaml
 WHEEL_TIMEOUT_S = 0.75
 
 
-def bindings():
+def bindings() -> list[dict[str, str]]:
+    """Load the ROS-to-Gazebo command mappings from the source or installed package."""
     path = Path(__file__).with_name("bridge.yaml")
     if not path.is_file():
         from ament_index_python.packages import get_package_share_path
@@ -21,7 +22,8 @@ def bindings():
     return [e for e in entries if e["direction"] == "ROS_TO_GZ"]
 
 
-def main():
+def main() -> None:
+    """Relay commands and stop the wheels when the ROS publisher falls silent."""
     # Keep ROS arguments in sys.argv for rclpy.init.
     argparse.ArgumentParser(description=__doc__, allow_abbrev=False).parse_known_args()
     if Path("/usr/lib/python3/dist-packages/gz").is_dir():
@@ -38,9 +40,10 @@ def main():
         e["ros_topic_name"]: transport.advertise(e["gz_topic_name"], Double) for e in bindings()
     }
     wheel = "/rover/wheel_speed"
-    last_drive = None
+    last_drive: float | None = None
 
-    def forward(msg, topic):
+    def forward(msg: Float64, topic: str) -> None:
+        """Relay finite control targets and reset the drive watchdog."""
         nonlocal last_drive
         if not isfinite(msg.data):
             node.get_logger().warning("Ignored a non-finite target")
@@ -49,7 +52,8 @@ def main():
             last_drive = time.monotonic()
         pubs[topic].publish(Double(data=msg.data))
 
-    def stop_if_idle():
+    def stop_if_idle() -> None:
+        """Stop the wheels after a gap in speed commands."""
         nonlocal last_drive
         if last_drive is not None and time.monotonic() - last_drive > WHEEL_TIMEOUT_S:
             pubs[wheel].publish(Double(data=0.0))

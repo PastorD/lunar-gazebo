@@ -4,22 +4,26 @@ import hashlib
 import io
 import os
 from pathlib import Path
+from typing import Never
 
 import numpy as np
 import pytest
+from numpy.typing import ArrayLike
 from PIL import Image
+from PIL.TiffImagePlugin import TiffImageFile
 from scipy.ndimage import map_coordinates
 
 from lunar_sim import dem
 
 
-def test_south_polar_projection_and_orientation():
+def test_south_polar_projection_and_orientation() -> None:
+    """Verify cardinal meridians, tangent axes and coordinate bounds."""
     # The meridian 0° points along +Y, and 90° east along +X.
     assert dem.project(-90, 0) == (0, 0)
     rho = 2 * dem.R * np.tan(np.deg2rad(2.5))
-    np.testing.assert_allclose(dem.project(-85, 0), [0, rho], atol=1e-9)
-    np.testing.assert_allclose(dem.project(-85, 90), [rho, 0], atol=1e-9)
-    np.testing.assert_allclose(dem.project(-85, -180), [0, -rho], atol=1e-9)
+    np.testing.assert_allclose(np.asarray(dem.project(-85, 0)), [0, rho], atol=1e-9)
+    np.testing.assert_allclose(np.asarray(dem.project(-85, 90)), [rho, 0], atol=1e-9)
+    np.testing.assert_allclose(np.asarray(dem.project(-85, -180)), [0, -rho], atol=1e-9)
     x, y = dem.project(-90, 90, [0, 1], np.array([[0], [1]]))
     np.testing.assert_allclose(x, [[0, 0], [1, 1]], atol=1e-9)
     np.testing.assert_allclose(y, [[0, -1], [0, -1]], atol=1e-9)
@@ -28,7 +32,8 @@ def test_south_polar_projection_and_orientation():
             dem.project(*coords)
 
 
-def test_fine_site_coverage():
+def test_fine_site_coverage() -> None:
+    """Select the best covered fine grid, including overlapping sites."""
     assert set(dem.FINE) == {f"A3{i:02d}" for i in range(13)}
     for code, region in dem.FINE.items():
         centre = region.west + 2.5 * region.width, region.north - 2.5 * region.height
@@ -43,7 +48,7 @@ def test_fine_site_coverage():
         ("nobile", "A307"),
         ("cabeus", None),
     ):
-        assert dem.fine_site(*dem.project(*dem.SITES[name])) == site
+        assert dem.fine_site(*map(float, dem.project(*dem.SITES[name]))) == site
     region = dem.FINE["A310"]
     assert dem.fine_site(region.west + 5, region.north - 20) is None
     assert dem.fine_site(region.west + 6, region.north - 20) == "A310"
@@ -53,7 +58,8 @@ def test_fine_site_coverage():
 
 
 @pytest.fixture
-def polar_grid():
+def polar_grid() -> dem.PolarDEM:
+    """Provide a regional DEM with known row and column gradients."""
     # Exercise the actual interpolator with a 7600² view of a tiny synthetic ramp.
     # Pixel changes are two stored half-metres per column and one per row.
     d = dem.PolarDEM.__new__(dem.PolarDEM)
@@ -64,7 +70,8 @@ def polar_grid():
     return d
 
 
-def test_base_pixel_centres_scale_and_no_extrapolation(polar_grid):
+def test_base_pixel_centres_scale_and_no_extrapolation(polar_grid: dem.PolarDEM) -> None:
+    """Check the half-metre scale and reject samples beyond pixel centres."""
     d = polar_grid
     # The pole lies between the four central pixels.
     assert d.datum == pytest.approx((3799.5 * 3) / 2)
@@ -77,7 +84,10 @@ def test_base_pixel_centres_scale_and_no_extrapolation(polar_grid):
 
 
 @pytest.mark.parametrize("fine", [False, True], ids=["80m", "5m"])
-def test_curved_relief_across_sample_and_block_boundaries(polar_grid, fine):
+def test_curved_relief_across_sample_and_block_boundaries(
+    polar_grid: dem.PolarDEM, fine: bool
+) -> None:
+    """Preserve a quadratic surface and its slope across spline blocks."""
     d = polar_grid
     # A local quadratic in row + column has nonzero slopes and curvature
     # in both directions. Its centre falls on a 256-pixel block corner.
@@ -109,7 +119,8 @@ def test_curved_relief_across_sample_and_block_boundaries(polar_grid, fine):
         np.testing.assert_allclose(np.diff(z) / eps, [2 - eps, 2 + eps], atol=1e-5)
 
 
-def test_block_cache_matches_full_raster_spline():
+def test_block_cache_matches_full_raster_spline() -> None:
+    """Compare cached blocks to a whole-grid spline, including edge blocks."""
     # Irregular relief, reversed order, an incomplete edge block and samples
     # either side of two block boundaries in the middle of the grid.
     z = np.random.default_rng(42).integers(-10000, 10000, size=(550, 546), dtype=np.int16)
@@ -122,7 +133,8 @@ def test_block_cache_matches_full_raster_spline():
     np.testing.assert_allclose(grid(u[1:2], v[1:2]), expected[1:2], atol=1e-8, rtol=0)
 
 
-def test_five_metre_sampling_blend_and_invalid_data(polar_grid):
+def test_five_metre_sampling_blend_and_invalid_data(polar_grid: dem.PolarDEM) -> None:
+    """Blend fine elevations into the regional grid at edges and voids."""
     d = polar_grid
     region = dem.FINE["A310"]
     x0, y0, width = region.west, region.north, region.width
@@ -150,7 +162,8 @@ def test_five_metre_sampling_blend_and_invalid_data(polar_grid):
     assert 0 < error[1] < error[0] / 50
 
 
-def test_lunar_curvature_in_local_frame(polar_grid):
+def test_lunar_curvature_in_local_frame(polar_grid: dem.PolarDEM) -> None:
+    """Check the horizon drop of a sphere relative to the tangent plane."""
     d = polar_grid
     d.grid = np.broadcast_to(np.int16(0), d.grid.shape)
     d.datum = 0.0
@@ -161,13 +174,18 @@ def test_lunar_curvature_in_local_frame(polar_grid):
     assert np.rad2deg(np.arctan2(h, 80000.0)) == pytest.approx(-1.32, abs=0.01)
 
 
-def test_horizon_azimuth_near_and_distant_ridges_and_partial_coverage():
+def test_horizon_azimuth_near_and_distant_ridges_and_partial_coverage() -> None:
+    """Locate ridges by azimuth and flag incomplete profiles."""
+
     class Ridges(dem.PolarDEM):
-        def __init__(self):
+        """Model two isolated peaks and a gap in western coverage."""
+
+        def __init__(self) -> None:
             self.site = "A310"
 
-        def __call__(self, x, y):
-            east, north = x - 20, y - 45
+        def __call__(self, east: ArrayLike, north: ArrayLike) -> np.ndarray:
+            """Return synthetic ridge heights in the local frame."""
+            east, north = np.asarray(east) - 20, np.asarray(north) - 45
             relief = np.where(np.isclose(north, 50), 7.0, 0.0)
             relief = np.where(np.isclose(east, 6200), 312.0, relief)
             return np.where(east < -50, np.nan, relief + 11.0)
@@ -180,7 +198,10 @@ def test_horizon_azimuth_near_and_distant_ridges_and_partial_coverage():
     np.testing.assert_array_equal(coverage, [True, True, True, False])
 
 
-def test_checked_download_atomic_replacement_and_cache_hit(tmp_path, monkeypatch):
+def test_checked_download_atomic_replacement_and_cache_hit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep an old raster until a replacement verifies and reuse valid bytes."""
     payload = b"complete synthetic raster"
     checksum = hashlib.sha256(payload).hexdigest()
     path = tmp_path / "cache" / "test.img"
@@ -200,18 +221,20 @@ def test_checked_download_atomic_replacement_and_cache_hit(tmp_path, monkeypatch
 
 
 @pytest.fixture
-def offline_cache(monkeypatch):
+def offline_cache(monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Use only local DEM data and fail any attempted network access."""
     if not os.getenv("LUNAR_DEM_CACHE"):
         pytest.skip("set LUNAR_DEM_CACHE for local Product 104 and regional data")
 
-    def offline(*args, **kwargs):
+    def offline(*args: object, **kwargs: object) -> Never:
+        """Fail on any attempt to fetch missing terrain data."""
         pytest.fail("place ldem.img and A310_GLDELEV_005.tif in LUNAR_DEM_CACHE")
 
     monkeypatch.setattr(dem, "urlopen", offline)
     return Path(os.environ["LUNAR_DEM_CACHE"])
 
 
-def reference(grid, u, v):
+def reference(grid: np.ndarray, u: float | np.ndarray, v: float | np.ndarray) -> np.ndarray:
     """Independent cubic interpolation on a crop away from blending zones."""
     x0, y0 = int(np.mean(u)) - 32, int(np.mean(v)) - 32
     return map_coordinates(
@@ -222,7 +245,8 @@ def reference(grid, u, v):
     )
 
 
-def test_regional_only(offline_cache):
+def test_regional_only(offline_cache: Path) -> None:
+    """Match regional heights at the pole and at a site with detail disabled."""
     # The exact pole lies outside Product 104. At Mouton the regional grid is optional.
     for site, fine in (("pole", True), ("mouton", False)):
         d = dem.PolarDEM(*dem.SITES[site], offline_cache, fine=fine)
@@ -234,7 +258,8 @@ def test_regional_only(offline_cache):
         assert d.datum == pytest.approx(h[0], abs=1e-6)
 
 
-def test_cached_mouton_sdem(offline_cache):
+def test_cached_mouton_sdem(offline_cache: Path) -> None:
+    """Compare Mouton heights and horizon peaks to the original GeoTIFF."""
     lat, lon = dem.SITES["mouton"]
     d = dem.PolarDEM(lat, lon, offline_cache)
     assert d.site == "A310"
@@ -246,6 +271,7 @@ def test_cached_mouton_sdem(offline_cache):
     # Read the original compressed raster and derive its grid from GeoTIFF
     # tags independently of the loader's extent table and source blocks.
     with Image.open(offline_cache / "A310_GLDELEV_005.tif") as im:
+        assert isinstance(im, TiffImageFile)
         west, north = im.tag_v2[33922][3:5]
         dx, dy = im.tag_v2[33550][:2]
         # South polar stereographic, central meridian 0°, spherical Moon.
@@ -253,7 +279,8 @@ def test_cached_mouton_sdem(offline_cache):
         detail = np.array(im)
     assert (west, north, dx, dy) == (65000, 126000, 5, 5)
 
-    def sdem(x, y):
+    def sdem(x: float | np.ndarray, y: float | np.ndarray) -> np.ndarray:
+        """Interpolate the independent GeoTIFF at projected coordinates."""
         return reference(detail, (x - west) / dx - 0.5, (north - y) / dy - 0.5)
 
     datum = sdem(*dem.project(lat, lon))[0]
@@ -274,4 +301,4 @@ def test_cached_mouton_sdem(offline_cache):
         z = (dem.R + h) * dem.R / np.hypot(dem.R, r) - (dem.R + datum)
         angles = np.rad2deg(np.arctan2(z - 2, r))
         assert elev[k] == pytest.approx(angles.max(), abs=1e-5)
-        assert distance[k] == r[angles.argmax()]
+        assert distance[k] == r[np.argmax(angles)]

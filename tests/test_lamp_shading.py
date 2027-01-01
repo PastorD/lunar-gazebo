@@ -1,9 +1,11 @@
 """Finite rover illumination on an untextured, vertical test face."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from numpy.typing import ArrayLike
 
 from lunar_sim.lights import beam
 from lunar_sim.photometry import MODELS, shade
@@ -16,12 +18,14 @@ EYE = np.array([2.0, 0.0, 0.0])
 NIGHT = unit(np.array([1.0, 0.0, -0.1]))
 
 
-def triangle(x, y, width):
+def triangle(x: float, y: float, width: float) -> Mesh:
+    """Build a vertical triangular face at a known position."""
     vertices = np.array([[x, y - width, -1.0], [x, y + width, -1.0], [x, y, 1.0]])
     return Mesh(vertices, np.array([[0, 1, 2]]), vertices[:, 1:], normal_groups=np.arange(3))
 
 
-def wall(tmp_path, sun=NIGHT, moving=None):
+def wall(tmp_path: Path, sun: np.ndarray = NIGHT, moving: Mesh | None = None) -> RaySensors:
+    """Aim a sensor at a wall with optional moving geometry and sunlight."""
     return RaySensors(
         SimpleNamespace(
             cfg=SimpleNamespace(yaw=0, out=tmp_path, backend="cpu"),
@@ -35,12 +39,16 @@ def wall(tmp_path, sun=NIGHT, moving=None):
     )
 
 
-def lamp(y):
+def lamp(y: float) -> tuple[np.ndarray, np.ndarray, float]:
+    """Point a unit-power lamp at the origin from the given lateral offset."""
     position = np.array([2.0, y, 0.0])
     return position, -unit(position), 1.0
 
 
-def sample(sensor, *lamps, disk=1):
+def sample(
+    sensor: RaySensors, *lamps: tuple[np.ndarray, np.ndarray, float], disk: int = 1
+) -> np.ndarray:
+    """Measure one wall hit under each reflectance model."""
     valid, depth, frames = sensor._samples(
         EYE, np.array([[-1.0, 0.0, 0.0]]), 64, MODELS, disk, lamps
     )
@@ -48,7 +56,8 @@ def sample(sensor, *lamps, disk=1):
     return np.array([frames[key][0] for key in MODELS])
 
 
-def test_solar_and_lamp_terms_are_independent(tmp_path):
+def test_solar_and_lamp_terms_are_independent(tmp_path: Path) -> None:
+    """Check that the two lamps and the Sun contribute additively."""
     # This wall faces the Sun even at night. No distant mesh hides it.
     night = wall(tmp_path)
     day = wall(tmp_path, sun=unit(np.array([1.0, 0.0, 0.2])))
@@ -64,19 +73,34 @@ def test_solar_and_lamp_terms_are_independent(tmp_path):
     np.testing.assert_allclose(sample(day, left, right), sample(day) + a + b)
 
 
-def test_sun_visible_above_depressed_horizon(tmp_path):
+def test_sun_visible_above_depressed_horizon(tmp_path: Path) -> None:
+    """Illuminate a face with a low Sun visible above the local skyline."""
     sensor = wall(tmp_path, sun=unit(np.array([1.0, 0.0, -0.02])))
     sensor.scene.visibility = 1.0
     assert np.all(sample(sensor) > 0)
 
 
-def test_survey_uses_terrain_horizon_before_export(tmp_path):
+def test_survey_uses_terrain_horizon_before_export(tmp_path: Path) -> None:
+    """Use the DEM horizon even before a scene file exists."""
+
     class Ridge:
-        def __call__(self, x, y):
+        """Supply a flat surface with a depressed horizon."""
+
+        product = "ridge"
+        site = None
+        datum = 0.0
+        sources = ()
+
+        def __call__(self, x: ArrayLike, y: ArrayLike) -> np.ndarray:
+            """Return the height of a flat foreground."""
             return np.zeros(np.broadcast(x, y).shape)
 
-        def horizon(self, azimuth, radius):
-            return [-7.0], [300.0], [True]
+        def horizon(
+            self, azimuth: ArrayLike, radius: float
+        ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            """Return a fully covered horizon below the tangent plane."""
+            angles = np.full(np.atleast_1d(azimuth).shape, -7.0)
+            return angles, np.full_like(angles, 300.0), np.ones_like(angles, dtype=bool)
 
     scene = Scene(Config(out=tmp_path, hour=0, season=90), dem=Ridge())
     assert -6.5 < scene.sun.elevation_deg < 0
@@ -86,7 +110,10 @@ def test_survey_uses_terrain_horizon_before_export(tmp_path):
 
 @pytest.mark.parametrize("kind", ["distant", "rock", "moving"])
 @pytest.mark.parametrize("x", [1.0, 3.0])
-def test_only_obstacles_between_surface_and_lamp_cast_shadows(tmp_path, kind, x):
+def test_only_obstacles_between_surface_and_lamp_cast_shadows(
+    tmp_path: Path, kind: str, x: float
+) -> None:
+    """Limit shadow rays to the segment between a hit and the lamp."""
     # The emitter at (2, 1, 0) illuminates the origin. A narrow blocker
     # intersects the light path at (x, x/2, 0), clear of the camera ray.
     blocker = triangle(x, x / 2, 0.15)
@@ -102,7 +129,8 @@ def test_only_obstacles_between_surface_and_lamp_cast_shadows(tmp_path, kind, x)
         assert np.all(sample(sensor, lamp(1)) > 0)
 
 
-def test_per_hit_angles_and_power_on_cpu_and_compute(tmp_path):
+def test_per_hit_angles_and_power_on_cpu_and_compute(tmp_path: Path) -> None:
+    """Compare each backend to the analytic beam at three points on the wall."""
     sensor = wall(tmp_path)
     points = np.array([[0, -0.4, 0], [0, 0, 0], [0, 0.3, 0]])
     rays = unit(points - EYE)
@@ -123,7 +151,8 @@ def test_per_hit_angles_and_power_on_cpu_and_compute(tmp_path):
         sensor.close()
 
 
-def test_headlights_and_front_cameras_follow_chassis_together(tmp_path):
+def test_headlights_and_front_cameras_follow_chassis_together(tmp_path: Path) -> None:
+    """Preserve illuminated images when the rover turns on a uniform plane."""
     # A uniform horizontal surface must look identical after the vehicle
     # translates and turns. A light fixed in world coordinates would miss it.
     vertices = np.array([[-60, -60, 0], [60, -60, 0], [0, 60, 0]], dtype=float)

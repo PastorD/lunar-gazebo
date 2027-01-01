@@ -1,11 +1,17 @@
 """Embree terrain sensors sharing the Gazebo meshes, sun, extrinsics and simulation poses."""
 
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from time import perf_counter
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 import numpy as np
 from embreex.mesh_construction import TriangleMesh
 from embreex.rtcore_scene import EmbreeScene
+from numpy.typing import NDArray
 from PIL import Image
 
 from .lights import beam, world_lamps
@@ -13,14 +19,51 @@ from .materials import _srgb, texture_arrays
 from .photometry import shade
 from .rover import transform
 from .sun import SOLAR_RADIUS_DEG
-from .terrain import merge_rocks, placed_mesh
+from .terrain import Mesh, merge_rocks, placed_mesh
+
+if TYPE_CHECKING:
+    from .gpu import GPUPhotometry
+    from .timing import DriveWindow
+    from .world import Scene
 
 
-def unit(v):
+class ScanGrid(TypedDict):
+    """Beam counts and elevation limits for a rectangular lidar scan."""
+
+    columns: int
+    channels: int
+    vertical_min_deg: float
+    vertical_max_deg: float
+
+
+class _Shader(Protocol):
+    def __call__(
+        self,
+        normals: np.ndarray,
+        sun: np.ndarray,
+        view: np.ndarray,
+        model: str,
+        /,
+        *,
+        relative_albedo: np.ndarray,
+    ) -> np.ndarray:
+        """Evaluate the selected reflectance model on a batch of illuminated hits."""
+        ...
+
+
+Lamp = tuple[np.ndarray, np.ndarray, float]
+FloatImage = NDArray[np.float32]
+
+
+def unit(v: np.ndarray) -> np.ndarray:
+    """Normalize the final vector axis while leaving zero vectors unchanged."""
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1.0e-20)
 
 
-def camera_rays(width, fov, offset=(0.0, 0.0), *, height=None):
+def camera_rays(
+    width: int, fov: float, offset: tuple[float, float] = (0.0, 0.0), *, height: int | None = None
+) -> np.ndarray:
+    """Return unit camera rays in the forward, left, up frame for one subpixel offset."""
     if height is None:
         height = round(width * 9 / 16)
     y, x = np.mgrid[:height, :width]
@@ -36,7 +79,8 @@ def camera_rays(width, fov, offset=(0.0, 0.0), *, height=None):
     )
 
 
-def scan_rays(p):
+def scan_rays(p: ScanGrid) -> np.ndarray:
+    """Return a channel-by-column grid of unit directions in the lidar frame."""
     az = 2 * np.pi * np.arange(p["columns"]) / p["columns"]
     el = np.radians(np.linspace(p["vertical_min_deg"], p["vertical_max_deg"], p["channels"]))[
         :, None
@@ -46,14 +90,14 @@ def scan_rays(p):
     )
 
 
-def display(values, gain=8.0):
+def display(values: np.ndarray, gain: float = 8.0) -> NDArray[np.uint8]:
     """Fixed exposure followed by a soft shoulder and sRGB encoding."""
     x = np.maximum(0, values) * gain
     return np.rint(255 * _srgb(x / (1 + x))).astype("uint8")
 
 
 @lru_cache(maxsize=4)
-def _maps(seed, kind):
+def _maps(seed: int, kind: str) -> list[np.ndarray]:
     color, normals, _ = texture_arrays(kind, seed)
     data = np.dstack((color.mean(axis=2) / 0.146, normals)).astype("f")
     levels = [data]
@@ -64,7 +108,7 @@ def _maps(seed, kind):
     return levels
 
 
-def _texture(seed, kind, uv, meters_per_pixel):
+def _texture(seed: int, kind: str, uv: np.ndarray, meters_per_pixel: np.ndarray) -> np.ndarray:
     levels = _maps(seed, kind)
     # Approximate pixel footprint. Trilinear spatial filtering limits sparkle at low sun.
     scale = 256 if kind == "regolith" else 1024
@@ -84,7 +128,9 @@ def _texture(seed, kind, uv, meters_per_pixel):
     return result
 
 
-def _query(scene, origins, directions):
+def _query(
+    scene: EmbreeScene, origins: np.ndarray, directions: np.ndarray
+) -> dict[str, np.ndarray]:
     return scene.run(
         np.ascontiguousarray(origins, dtype="f"),
         np.ascontiguousarray(directions, dtype="f"),
@@ -92,7 +138,9 @@ def _query(scene, origins, directions):
     )
 
 
-def _blocked(scene, origins, source, *, finite=False):
+def _blocked(
+    scene: EmbreeScene, origins: np.ndarray, source: np.ndarray, *, finite: bool = False
+) -> np.ndarray:
     """Trace to a lamp position or along a solar direction."""
     if finite:
         # With unnormalized directions the emitter is at t=1 for every ray.
@@ -113,7 +161,9 @@ def _blocked(scene, origins, source, *, finite=False):
     )
 
 
-def _shadow_origins(mesh, tri, weights, face):
+def _shadow_origins(
+    mesh: Mesh, tri: np.ndarray, weights: np.ndarray, face: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     """Start on the same float32 triangles that Embree actually intersected.
 
     Reconstruct locally instead of adding a long, rounded camera range to
@@ -131,18 +181,18 @@ def _shadow_origins(mesh, tri, weights, face):
 class RaySensors:
     """Separate terrain and moving-stone acceleration structures per exposure."""
 
-    def __init__(self, scene, timing=None):
+    def __init__(self, scene: Scene | SimpleNamespace, timing: DriveWindow | None = None) -> None:
         self.timing = timing
-        self.gpu = None
+        self.gpu: GPUPhotometry | None = None
         self.scene = scene
         self.rover = scene.rover
         # A normal offset prevents self-intersection but also moves the
         # shadow boundary. Query terrain from the unshifted rock hit.
         self.ground = EmbreeScene()
         self.fixed = EmbreeScene()
-        self.ground_ids = []
-        self.fixed_ids = []
-        self.geometry = []
+        self.ground_ids: list[int] = []
+        self.fixed_ids: list[int] = []
+        self.geometry: list[tuple[str, Mesh, TriangleMesh]] = []
         self.sun = scene.sun.direction
         self.default_base = transform([0, 0, scene.spawn_z], [0, 0, np.radians(scene.cfg.yaw)])
         tracks = getattr(scene, "tracks", None)
@@ -154,17 +204,17 @@ class RaySensors:
             self.add("rock", mesh)
         # Work on an immutable snapshot of the active set. The bridge can be
         # unloading the next tile while this worker still traces an exposure.
-        self.rocks = {
+        self.rocks: dict[str, tuple[Mesh, np.ndarray]] = {
             name: (body.mesh, body.pose.copy())
             for name, body in getattr(scene, "loose_rocks", {}).items()
         }
-        self.moving = None
+        self.moving: EmbreeScene | None = None
         self.update_rocks({})
         self.add("distant", scene.far)
         if not self.geometry:
             raise ValueError("call scene.update before constructing ray sensors")
 
-    def update_rocks(self, poses):
+    def update_rocks(self, poses: Mapping[str, np.ndarray]) -> None:
         """Refit the small moving set without rebuilding the lunar horizon."""
         dirty = self.moving is None
         for name, pose in poses.items():
@@ -183,7 +233,7 @@ class RaySensors:
             np.ascontiguousarray(mesh.faces, dtype="i"),
         )
 
-    def _query(self, origins, directions):
+    def _query(self, origins: np.ndarray, directions: np.ndarray) -> dict[str, np.ndarray]:
         # Geometry IDs are local to each acceleration structure. Merge the
         # closest hits in the same order used by the material lookup below.
         hit = _query(self.ground, origins, directions)
@@ -200,13 +250,13 @@ class RaySensors:
             hit["geomID"][nearer] = np.asarray(ids, dtype="i")[rock["geomID"][nearer]]
         return hit
 
-    def close(self):
-        # EGL contexts must be released from the thread that owns them.
+    def close(self) -> None:
+        """Release any compute context on the thread that rendered the images."""
         if self.gpu is not None:
             self.gpu.close()
             self.gpu = None
 
-    def _shader(self):
+    def _shader(self) -> _Shader:
         backend = getattr(self.scene.cfg, "backend", "cpu")
         if backend == "cpu":
             return shade
@@ -218,7 +268,8 @@ class RaySensors:
             (self.scene.cfg.out / "renderer.txt").write_text(self.gpu.renderer + "\n")
         return self.gpu.shade
 
-    def add(self, kind, mesh):
+    def add(self, kind: str, mesh: Mesh) -> None:
+        """Register a nonempty mesh and retain its geometry handle for tracing."""
         if len(mesh.faces):
             scene, ids = (
                 (self.fixed, self.fixed_ids) if kind == "rock" else (self.ground, self.ground_ids)
@@ -231,7 +282,12 @@ class RaySensors:
             ids.append(len(self.geometry))
             self.geometry.append((kind, mesh, primitive))
 
-    def pose(self, name, head=None, *, base=None):
+    def pose(
+        self, name: str, head: np.ndarray | None = None, *, base: np.ndarray | None = None
+    ) -> np.ndarray:
+        """Return the world transform of a rover sensor for the given chassis and mast poses."""
+        if self.rover is None:
+            raise ValueError("A built-in rover is required to resolve the sensor pose")
         if base is None:
             base = self.default_base
         if self.rover.sensor_parent(name) == "base_link":
@@ -244,7 +300,10 @@ class RaySensors:
             )
         return head @ self.rover.sensor_in_head(name)
 
-    def scan(self, head=None):
+    def scan(self, head: np.ndarray | None = None) -> tuple[FloatImage, FloatImage]:
+        """Return masked lidar ranges and sensor-frame XYZ points in metres."""
+        if self.rover is None:
+            raise ValueError("A built-in rover is required for the OS1 scan")
         cfg = self.rover.profile
         mask = self.rover.aperture()
         rays = scan_rays(cfg)
@@ -255,8 +314,8 @@ class RaySensors:
         # each Embree layer instead of materializing normals and triangle IDs.
         origins = np.ascontiguousarray(origins, dtype="f")
         directions = np.ascontiguousarray(directions, dtype="f")
-        r = None
-        for layer in (self.ground, self.fixed if self.fixed_ids else None, self.moving):
+        r = self.ground.run(origins, directions, dists=None, query="DISTANCE")
+        for layer in (self.fixed if self.fixed_ids else None, self.moving):
             if layer is not None:
                 r = layer.run(origins, directions, dists=r, query="DISTANCE")
         r[(r < cfg["min_range_m"]) | (r > cfg["max_range_m"])] = np.nan
@@ -264,7 +323,9 @@ class RaySensors:
         ranges[mask] = r
         return ranges, (ranges[..., None] * rays).astype("f")
 
-    def _footprints(self, indices, points):
+    def _footprints(
+        self, indices: np.ndarray, points: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         """Project rock hits vertically onto bare terrain for ground-shadow mode.
 
         Neither the downward probe nor its light ray may hit the rock itself.
@@ -288,7 +349,15 @@ class RaySensors:
             _, starts[use] = _shadow_origins(mesh, tri, np.c_[1 - u - v, u, v], normals[use])
         return indices[valid], starts, normals
 
-    def _visible(self, front, terrain_starts, offsets, source, *, finite=False):
+    def _visible(
+        self,
+        front: np.ndarray,
+        terrain_starts: np.ndarray,
+        offsets: np.ndarray,
+        source: np.ndarray,
+        *,
+        finite: bool = False,
+    ) -> np.ndarray:
         """Return the indices with a clear path to this light source."""
         lit = np.flatnonzero(front)
         if lit.size:
@@ -299,10 +368,17 @@ class RaySensors:
             lit = lit[~_blocked(self.moving, offsets[lit], source, finite=finite)]
         return lit
 
-    def _samples(self, origin, rays, width, models, disc_samples, lamps=()):
+    def _samples(
+        self,
+        origin: np.ndarray,
+        rays: np.ndarray,
+        width: int,
+        models: Sequence[str],
+        disc_samples: int,
+        lamps: Sequence[Lamp] = (),
+    ) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
         evaluate = self._shader()
-        if self.timing:
-            start = perf_counter()
+        start = perf_counter() if self.timing else 0.0
         hit = self._query(np.broadcast_to(origin, rays.shape), rays)
         if self.timing:
             start = self.timing.lap("photo.primary", start)
@@ -329,7 +405,7 @@ class RaySensors:
             u, v = bary_u[use], bary_v[use]
             weights = np.c_[1 - u - v, u, v]
             point, lifted = _shadow_origins(m, tri, weights, face[use])
-            if lamps:
+            if points is not None:
                 points[use] = point
             offsets[use] = lifted
             terrain_starts[use] = point if kind == "rock" else lifted
@@ -398,6 +474,7 @@ class RaySensors:
         # Lamps add incident irradiance in units of direct solar irradiance.
         # Each hit has its own phase and incidence angles even for a single lamp.
         for position, axis, intensity in lamps:
+            assert points is not None
             delta = position - points
             lengths = np.linalg.norm(delta, axis=1)
             light = delta / np.maximum(lengths[:, None], 1e-20)
@@ -416,14 +493,24 @@ class RaySensors:
                     start = self.timing.lap("photo.shading", start)
         return good, distance, radiance
 
-    def camera(self, name, head=None, *, base=None, world_pose=None, models=None, disc_samples=None):
+    def camera(
+        self,
+        name: str,
+        head: np.ndarray | None = None,
+        *,
+        base: np.ndarray | None = None,
+        world_pose: np.ndarray | None = None,
+        models: Sequence[str] | None = None,
+        disc_samples: int | None = None,
+    ) -> tuple[dict[str, FloatImage], FloatImage]:
+        """Render linear radiance factors by model and the centre-ray slant range in metres."""
         if disc_samples is None:
             disc_samples = self.scene.cfg.disc_samples
         if disc_samples < 1:
             raise ValueError("provide at least one disk sample")
         cfg = self.scene.cfg
         models = models or (cfg.model,)
-        lamps = ()
+        lamps: tuple[Lamp, ...] = ()
         if self.rover is None:
             camera = self.scene.cameras[name]
             if world_pose is None:
@@ -433,8 +520,10 @@ class RaySensors:
         else:
             pose = self.pose(name, head, base=base) if world_pose is None else world_pose
             if cfg.headlights:
-                lamps = world_lamps(self.default_base if base is None else base, cfg.headlight_intensity)
-            fov = float(self.rover.sensors[name].findtext("camera/horizontal_fov"))
+                lamps = world_lamps(
+                    self.default_base if base is None else base, cfg.headlight_intensity
+                )
+            fov = float(self.rover.sensors[name].findtext("camera/horizontal_fov", ""))
             width, height = cfg.width, None
         grid = camera_rays(width, fov, height=height)
         primary = grid.reshape(-1, 3) @ pose[:3, :3].T
@@ -456,7 +545,9 @@ class RaySensors:
             )
             for a in range(0, len(rays), 131072):
                 sl = slice(a, a + 131072)
-                valid, d, values = self._samples(pose[:3, 3], rays[sl], width, models, disc_samples, lamps)
+                valid, d, values = self._samples(
+                    pose[:3, 3], rays[sl], width, models, disc_samples, lamps
+                )
                 if center:
                     ranges[sl] = d
                 for m in models:
@@ -465,7 +556,10 @@ class RaySensors:
         return {k: v.reshape(shape) for k, v in frames.items()}, ranges.reshape(shape)
 
 
-def snapshot(scene, models=None, disc_samples=None):
+def snapshot(
+    scene: Scene, models: Sequence[str] | None = None, disc_samples: int | None = None
+) -> int:
+    """Save rover lidar and camera snapshots and return the number of valid beams."""
     sensors = RaySensors(scene)
     try:
         return _snapshot(scene, sensors, models, disc_samples)
@@ -473,7 +567,9 @@ def snapshot(scene, models=None, disc_samples=None):
         sensors.close()
 
 
-def _snapshot(scene, sensors, models, disc_samples):
+def _snapshot(
+    scene: Scene, sensors: RaySensors, models: Sequence[str] | None, disc_samples: int | None
+) -> int:
     out = scene.cfg.out
     ranges, xyz = sensors.scan()
     np.savez_compressed(
@@ -490,7 +586,9 @@ def _snapshot(scene, sensors, models, disc_samples):
             world_from_camera=sensors.pose(name),
             world_from_optical=sensors.pose(name)
             @ transform([0, 0, 0], [-np.pi / 2, 0, -np.pi / 2]),
-            **frames,
+            # Model names cannot collide with NumPy's allow_pickle keyword.
+            # Passing it explicitly adds a spurious array on NumPy 1.x.
+            **frames,  # ty: ignore[invalid-argument-type]
         )
         for key, image in frames.items():
             Image.fromarray(display(image)).save(out / f"{name}_{key}.png")

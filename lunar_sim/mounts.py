@@ -2,19 +2,28 @@
 
 import re
 import warnings
+import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 
+from .robot import Robot
 from .rover import transform
 
 
 @dataclass
 class Mount:
-    link: str | None
-    offset: np.ndarray
+    """A fixed offset from the model origin or a moving ancestor link."""
 
-    def world(self, model, links):
+    link: str | None
+    offset: NDArray[np.float64]
+
+    def world(
+        self, model: NDArray[np.float64], links: Mapping[str, NDArray[np.float64]]
+    ) -> NDArray[np.float64] | None:
+        """Resolve the world pose, or return None until the moving link is available."""
         if self.link is None:
             return model @ self.offset
         if self.link in links:
@@ -22,22 +31,30 @@ class Mount:
         return None
 
 
-def mount_for(robot, name):
+def mount_for(robot: Robot, name: str) -> Mount:
     """Use the nearest moving ancestor. Fixed descendants can disappear in URDF conversion."""
     if name not in robot.frames:
         raise ValueError(f"Unknown URDF mount link {name}")
-    parents = {j.find("child").get("link"): j for j in robot.root.findall("joint")}
+    parents = {}
+    for joint in robot.root.findall("joint"):
+        child = joint.find("child")
+        assert child is not None  # The URDF tree was validated by load_robot.
+        parents[child.attrib["link"]] = joint
     ancestor = name
     while ancestor in parents:
         joint = parents[ancestor]
         if joint.get("type") != "fixed":
             return Mount(ancestor, np.linalg.inv(robot.frames[ancestor]) @ robot.frames[name])
-        ancestor = joint.find("parent").get("link")
+        parent = joint.find("parent")
+        assert parent is not None
+        ancestor = parent.attrib["link"]
     return Mount(None, robot.frames[name].copy())
 
 
 @dataclass
 class Camera:
+    """A native camera with a pinhole model for photometric rendering."""
+
     mount: Mount
     width: int
     height: int
@@ -46,7 +63,7 @@ class Camera:
     topic: str | None
 
 
-def _camera(robot, link, sensor):
+def _camera(robot: Robot, link: str, sensor: ET.Element) -> Camera:
     mount = mount_for(robot, link)
     pose = sensor.find("pose")
     if pose is not None:
@@ -67,11 +84,11 @@ def _camera(robot, link, sensor):
     return Camera(mount, width, height, fov, frame, sensor.findtext("topic"))
 
 
-def cameras_for(robot):
+def cameras_for(robot: Robot) -> dict[str, Camera]:
     """Supplement native cameras with ideal pinhole views. Leave other Gazebo sensors intact."""
     result = {}
     for extension in robot.root.findall("gazebo[@reference]"):
-        link = extension.get("reference")
+        link = extension.attrib["reference"]
         for sensor in extension.findall("sensor[@type='camera']"):
             name = sensor.get("name", "")
             # Keys also form topic components and recording filenames.

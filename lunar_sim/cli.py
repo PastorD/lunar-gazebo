@@ -1,5 +1,7 @@
 """Generate, drive or ray trace a lunar site."""
 
+from __future__ import annotations
+
 import argparse
 from math import isfinite
 from pathlib import Path
@@ -11,7 +13,8 @@ from .rover import CAMERAS
 from .world import ROCK_SHADOWS, Config, Scene
 
 
-def add_world_options(p):
+def add_world_options(p: argparse.ArgumentParser) -> None:
+    """Register the terrain, rover and lighting options shared by the subcommands."""
     p.add_argument(
         "--out", type=Path, default=Path("output"), help="specific directory for this run"
     )
@@ -79,17 +82,22 @@ def add_world_options(p):
         "--cameras", choices=["left", "stereo", "dash", "all"], default="stereo", help="camera set"
     )
     p.add_argument(
-        "--camera-mount", choices=("chassis", "mast"), default=Config.camera_mount,
+        "--camera-mount",
+        choices=("chassis", "mast"),
+        default=Config.camera_mount,
         help="built-in camera location (front deck or movable mast)",
     )
     p.add_argument("--headlights", action="store_true", help="enable two chassis spotlights")
     p.add_argument(
-        "--headlight-intensity", type=float, default=Config.headlight_intensity,
+        "--headlight-intensity",
+        type=float,
+        default=Config.headlight_intensity,
         help="relative power per spotlight when enabled",
     )
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
+    """Build the command parser without starting Gazebo."""
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
@@ -133,7 +141,8 @@ def parser():
     return p
 
 
-def world_config(a, *, sensors, live):
+def world_config(a: argparse.Namespace, *, sensors: bool, live: bool) -> Config:
+    """Resolve the requested site and sensor configuration."""
     lat, lon = a.location or SITES[a.site]
     return Config(
         out=a.out,
@@ -157,7 +166,10 @@ def world_config(a, *, sensors, live):
         yaw=a.yaw,
         clear_radius=a.clear_radius,
         cameras={
-            "left": CAMERAS[:1], "stereo": CAMERAS[:2], "dash": CAMERAS[2:], "all": CAMERAS,
+            "left": CAMERAS[:1],
+            "stereo": CAMERAS[:2],
+            "dash": CAMERAS[2:],
+            "all": CAMERAS,
         }[a.cameras],
         camera_mount=a.camera_mount,
         headlights=a.headlights,
@@ -174,7 +186,8 @@ def world_config(a, *, sensors, live):
     )
 
 
-def main():
+def main() -> None:
+    """Run the selected generation, simulation or rendering command."""
     p = parser()
     a = p.parse_args()
     if a.compare and a.action != "snapshot":
