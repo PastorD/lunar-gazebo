@@ -25,7 +25,8 @@ def test_geometry(rover: Rover) -> None:
         )
     for camera in CAMERAS:
         pose = rover.frames[camera + "_optical_frame"]
-        np.testing.assert_allclose(pose[:3, 2], [1, 0, 0], atol=1e-10)
+        tilt = np.deg2rad(12 if camera.startswith("stereo") else 24)
+        np.testing.assert_allclose(pose[:3, 2], [np.cos(tilt), 0, -np.sin(tilt)], atol=1e-10)
     for wheel, cylinder in rover.wheels.items():
         bottom = rover.frames[wheel][2, 3] - float(cylinder["radius"])
         np.testing.assert_allclose(bottom, -0.90)

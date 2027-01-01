@@ -56,10 +56,12 @@ def test_solar_and_lamp_terms_are_independent(tmp_path):
     assert not sample(night, disk=7).any()
     position, axis, strength = left
     assert not sample(night, (position, -axis, strength)).any()
-    value = sample(night, left)
-    assert np.all(value > 0)
-    np.testing.assert_allclose(sample(night, left, right, disk=7), 2 * value)
-    np.testing.assert_allclose(sample(day, left, right), sample(day) + 2 * value)
+    # Embree's single-precision hit coordinates can shift the midpoint by a few ulps.
+    a, b = sample(night, left), sample(night, right)
+    assert np.all(a > 0)
+    np.testing.assert_allclose(a, b, rtol=1e-6)
+    np.testing.assert_allclose(sample(night, left, right, disk=7), a + b)
+    np.testing.assert_allclose(sample(day, left, right), sample(day) + a + b)
 
 
 def test_sun_visible_above_depressed_horizon(tmp_path):
